@@ -50,6 +50,7 @@ pub fn parse_opf(xml_content: &str, opf_path: &str) -> Result<OpfPackage, String
     }
 
     let version = root.attribute("version").unwrap_or("2.0").to_string();
+    let unique_identifier_id = root.attribute("unique-identifier");
 
     // Determine OPF directory
     let opf_dir = if let Some(last_slash) = opf_path.rfind('/') {
@@ -73,7 +74,7 @@ pub fn parse_opf(xml_content: &str, opf_path: &str) -> Result<OpfPackage, String
 
         match child.tag_name().name() {
             "metadata" => {
-                parse_metadata_node(&child, &mut metadata)?;
+                parse_metadata_node(&child, &mut metadata, unique_identifier_id)?;
             }
             "manifest" => {
                 for item_node in child.children() {
@@ -181,7 +182,12 @@ pub fn parse_opf(xml_content: &str, opf_path: &str) -> Result<OpfPackage, String
     }
 
     // Secondary fallback for cover image if meta name="cover" was used
-    if metadata.cover_href.is_none()
+    if let Some(cover_id) = &metadata.cover_id
+        && let Some(item) = manifest.get(cover_id)
+        && item.media_type.starts_with("image/")
+    {
+        metadata.cover_href = Some(item.full_path.clone());
+    } else if metadata.cover_href.is_none()
         && let Some(cover_id) = &metadata.cover_id
         && let Some(item) = manifest.get(cover_id)
     {
@@ -201,7 +207,12 @@ pub fn parse_opf(xml_content: &str, opf_path: &str) -> Result<OpfPackage, String
     })
 }
 
-fn parse_metadata_node(node: &roxmltree::Node, metadata: &mut Metadata) -> Result<(), String> {
+fn parse_metadata_node(
+    node: &roxmltree::Node,
+    metadata: &mut Metadata,
+    unique_identifier_id: Option<&str>,
+) -> Result<(), String> {
+    let mut primary_identifier: Option<String> = None;
     for child in node.children() {
         if !child.is_element() {
             continue;
@@ -225,6 +236,11 @@ fn parse_metadata_node(node: &roxmltree::Node, metadata: &mut Metadata) -> Resul
                     metadata.creators.push(text);
                 }
             }
+            "contributor" => {
+                if !text.is_empty() {
+                    metadata.contributors.push(text);
+                }
+            }
             "publisher" => {
                 if !text.is_empty() {
                     metadata.publishers.push(text);
@@ -237,7 +253,18 @@ fn parse_metadata_node(node: &roxmltree::Node, metadata: &mut Metadata) -> Resul
             }
             "rights" => metadata.rights = Some(text),
             "description" => metadata.description = Some(text),
-            "identifier" => metadata.identifier = Some(text),
+            "identifier" => {
+                if !text.is_empty() {
+                    metadata.identifiers.push(text.clone());
+                    if unique_identifier_id.is_some()
+                        && child.attribute("id") == unique_identifier_id
+                    {
+                        primary_identifier = Some(text);
+                    } else if metadata.identifier.is_none() {
+                        metadata.identifier = Some(text);
+                    }
+                }
+            }
             "date" => metadata.pub_date = Some(text),
             "subject" => {
                 if !text.is_empty() {
@@ -245,11 +272,22 @@ fn parse_metadata_node(node: &roxmltree::Node, metadata: &mut Metadata) -> Resul
                 }
             }
             "meta" => {
-                if let Some(name_attr) = child.attribute("name")
-                    && name_attr == "cover"
-                    && let Some(content) = child.attribute("content")
-                {
-                    metadata.cover_id = Some(content.to_string());
+                if let Some(name_attr) = child.attribute("name") {
+                    if name_attr == "cover"
+                        && let Some(content) = child.attribute("content")
+                    {
+                        metadata.cover_id = Some(content.to_string());
+                    } else if name_attr == "calibre:series"
+                        && let Some(content) = child.attribute("content")
+                        && !content.trim().is_empty()
+                    {
+                        metadata.series = Some(content.trim().to_string());
+                    } else if name_attr == "calibre:series_index"
+                        && let Some(content) = child.attribute("content")
+                        && let Ok(idx) = content.trim().parse::<f64>()
+                    {
+                        metadata.series_index = Some(idx);
+                    }
                 }
                 if let Some(property) = child.attribute("property") {
                     metadata
@@ -257,12 +295,25 @@ fn parse_metadata_node(node: &roxmltree::Node, metadata: &mut Metadata) -> Resul
                         .insert(property.to_string(), text.clone());
                     if property == "dcterms:modified" {
                         metadata.modified_date = Some(text.clone());
+                    } else if property == "belongs-to-collection" && !text.is_empty() {
+                        if metadata.series.is_none() {
+                            metadata.series = Some(text.clone());
+                        }
+                    } else if property == "group-position"
+                        && let Ok(idx) = text.parse::<f64>()
+                        && metadata.series_index.is_none()
+                    {
+                        metadata.series_index = Some(idx);
                     }
                     parse_a11y_property(property, &text, &mut metadata.accessibility);
                 }
             }
             _ => {}
         }
+    }
+
+    if let Some(primary) = primary_identifier {
+        metadata.identifier = Some(primary);
     }
 
     Ok(())

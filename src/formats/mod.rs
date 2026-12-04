@@ -16,7 +16,8 @@ pub use office_and_markup::{
     parse_pmlz_archive, parse_rb, parse_rst, parse_typst,
 };
 pub use pdf_tex_pptx::{
-    export_pdf_bytes, export_pptx_bytes, export_tex_bytes, is_tex_input, parse_pptx, parse_tex,
+    export_pdf_bytes, export_pdf_bytes_with_options, export_pptx_bytes, export_tex_bytes,
+    is_tex_input, parse_pptx, parse_tex,
 };
 pub use web_and_archives::{
     export_fb2_bytes, export_html_bytes, export_htmlz_bytes, export_kepub_bytes,

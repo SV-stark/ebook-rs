@@ -45,7 +45,11 @@ impl FontDeobfuscator {
                     }
 
                     if !uri.is_empty() && !algo.is_empty() {
-                        encrypted_fonts.insert(uri.to_lowercase(), algo);
+                        let decoded = percent_encoding::percent_decode_str(&uri)
+                            .decode_utf8_lossy()
+                            .trim_start_matches('/')
+                            .to_lowercase();
+                        encrypted_fonts.insert(decoded, algo);
                     }
                 }
             }
@@ -56,19 +60,31 @@ impl FontDeobfuscator {
 
     /// Check if a font path is encrypted.
     pub fn is_encrypted(&self, font_path: &str) -> bool {
-        self.encrypted_fonts.contains_key(&font_path.to_lowercase())
+        let norm = normalize_font_path(font_path);
+        self.encrypted_fonts.contains_key(&norm)
     }
 
     /// De-obfuscate font bytes using book identifier key.
     pub fn deobfuscate(&self, font_path: &str, font_bytes: &mut [u8], identifier: &str) {
-        if let Some(algo) = self.encrypted_fonts.get(&font_path.to_lowercase()) {
+        let norm = normalize_font_path(font_path);
+        if let Some(algo) = self.encrypted_fonts.get(&norm) {
             if algo.contains("2008/embedding") || algo.contains("idpf") {
                 deobfuscate_idpf(font_bytes, identifier);
-            } else if algo.contains("2006/enc-font") || algo.contains("adobe") {
+            } else if algo.contains("2006/enc-font")
+                || algo.contains("adobe")
+                || algo.contains("enc#rc")
+            {
                 deobfuscate_adobe(font_bytes, identifier);
             }
         }
     }
+}
+
+fn normalize_font_path(path: &str) -> String {
+    percent_encoding::percent_decode_str(path)
+        .decode_utf8_lossy()
+        .trim_start_matches('/')
+        .to_lowercase()
 }
 
 /// IDPF Font De-obfuscation: XOR first 1040 bytes with SHA-1 of EPUB identifier.

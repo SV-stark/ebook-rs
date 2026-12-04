@@ -67,7 +67,7 @@ impl EbookDomTree {
 
                 if let Some(tag_end) = crate::section::find_tag_end(html, abs_start) {
                     let tag_content = &html[abs_start + 1..tag_end];
-                    if tag_content.starts_with("!--") {
+                    if tag_content.starts_with('!') || tag_content.starts_with('?') {
                         let node = DomNode::Comment(tag_content.to_string());
                         if let Some((_, _, children)) = stack.last_mut() {
                             children.push(node);
@@ -487,7 +487,14 @@ fn render_node(node: &DomNode, out: &mut String) {
                 out.push_str(k);
                 if !v.is_empty() {
                     out.push_str("=\"");
-                    out.push_str(v);
+                    for ch in v.chars() {
+                        match ch {
+                            '&' => out.push_str("&amp;"),
+                            '"' => out.push_str("&quot;"),
+                            '<' => out.push_str("&lt;"),
+                            _ => out.push(ch),
+                        }
+                    }
                     out.push('"');
                 }
             }
@@ -549,6 +556,32 @@ pub fn sanitize_and_repair_xml(xml: &str) -> String {
             {
                 out.push_str(entity);
                 search_idx = abs_amp + entity.len();
+            } else if let Some((html_ent, xml_num)) = [
+                ("&nbsp;", "&#160;"),
+                ("&mdash;", "&#8212;"),
+                ("&ndash;", "&#8211;"),
+                ("&hellip;", "&#8230;"),
+                ("&lsquo;", "&#8216;"),
+                ("&rsquo;", "&#8217;"),
+                ("&ldquo;", "&#8220;"),
+                ("&rdquo;", "&#8221;"),
+                ("&copy;", "&#169;"),
+                ("&reg;", "&#174;"),
+                ("&trade;", "&#8482;"),
+                ("&bull;", "&#8226;"),
+                ("&middot;", "&#183;"),
+                ("&laquo;", "&#171;"),
+                ("&raquo;", "&#187;"),
+                ("&times;", "&#215;"),
+                ("&divide;", "&#247;"),
+                ("&plusmn;", "&#177;"),
+                ("&deg;", "&#176;"),
+            ]
+            .iter()
+            .find(|(e, _)| rest.starts_with(e))
+            {
+                out.push_str(xml_num);
+                search_idx = abs_amp + html_ent.len();
             } else if rest.starts_with("&#")
                 && let Some(semi_pos) = rest.find(';').filter(|&pos| pos < 12)
             {
@@ -682,8 +715,10 @@ pub fn check_xml_nesting_depth(input: &str) -> Result<(), String> {
 /// This is the single entry point every roxmltree call site in this crate should use.
 pub fn parse_xml_document(input: &str) -> Result<roxmltree::Document<'_>, String> {
     check_xml_nesting_depth(input)?;
+    let allow_dtd = !input.to_ascii_lowercase().contains("<!entity");
     let opts = roxmltree::ParsingOptions {
         nodes_limit: MAX_XML_NODES,
+        allow_dtd,
         ..roxmltree::ParsingOptions::default()
     };
     roxmltree::Document::parse_with_options(input, opts).map_err(|e| e.to_string())
@@ -1007,43 +1042,22 @@ fn parse_selectors(selector: &str) -> Vec<Selector> {
         // tokens may be: compound, ">", compound, compound (descendant)...
         // Reconstruct: a combinator appears as ">" token
         let mut pending_comb: Option<Combinator> = None;
-        // first part
         let mut first = true;
-        let mut buf: Vec<&str> = Vec::new();
-        // We'll iterate tokens; when we hit ">", flush buf as a compound with pending comb
         for tok in &tokens {
             if *tok == ">" {
-                if !buf.is_empty() {
-                    let compound_str = buf.join("");
-                    let c = parse_compound(&compound_str);
-                    // Actually for first, comb None; for subsequent without explicit >, descendant
-                    let comb = if first {
-                        None
-                    } else if pending_comb.is_some() {
-                        pending_comb.take()
-                    } else {
-                        Some(Combinator::Descendant)
-                    };
-                    parts.push((comb, c));
-                    first = false;
-                    buf.clear();
-                }
                 pending_comb = Some(Combinator::Child);
             } else {
-                buf.push(tok);
+                let c = parse_compound(tok);
+                let comb = if first {
+                    None
+                } else if pending_comb.is_some() {
+                    pending_comb.take()
+                } else {
+                    Some(Combinator::Descendant)
+                };
+                parts.push((comb, c));
+                first = false;
             }
-        }
-        if !buf.is_empty() {
-            let compound_str = buf.join("");
-            let c = parse_compound(&compound_str);
-            let comb = if first {
-                None
-            } else if pending_comb.is_some() {
-                pending_comb.take()
-            } else {
-                Some(Combinator::Descendant)
-            };
-            parts.push((comb, c));
         }
         if !parts.is_empty() {
             out.push(Selector { parts });
@@ -1124,8 +1138,9 @@ fn matches_selector_with_ancestors(
     // walk previous parts
     let mut current_ancestors = ancestors;
     for idx in (0..n - 1).rev() {
-        let (comb, compound) = &selector.parts[idx];
-        let is_child = matches!(comb, Some(Combinator::Child));
+        let (_, compound) = &selector.parts[idx];
+        let (child_comb, _) = &selector.parts[idx + 1];
+        let is_child = matches!(child_comb, Some(Combinator::Child));
         // find an ancestor matching compound
         if is_child {
             // immediate parent
@@ -1229,19 +1244,24 @@ fn parse_css_rules(css: &str) -> Vec<CssRule> {
     // strip comments
     let css = strip_css_comments(css);
     // split into rules by }
-    let mut depth = 0;
+    let mut depth: usize = 0;
     let mut buf = String::new();
     let mut chunks: Vec<String> = Vec::new();
     for c in css.chars() {
-        buf.push(c);
         if c == '{' {
             depth += 1;
+            buf.push(c);
         } else if c == '}' {
-            depth -= 1;
-            if depth == 0 {
-                chunks.push(buf.clone());
-                buf.clear();
+            if depth > 0 {
+                depth -= 1;
+                buf.push(c);
+                if depth == 0 {
+                    chunks.push(buf.clone());
+                    buf.clear();
+                }
             }
+        } else {
+            buf.push(c);
         }
     }
     for chunk in chunks {
@@ -1256,6 +1276,14 @@ fn parse_css_rules(css: &str) -> Vec<CssRule> {
         let sel_part = chunk[..brace].trim();
         let decl_part = chunk[brace + 1..].trim().trim_end_matches('}').trim();
         if sel_part.is_empty() {
+            continue;
+        }
+        let sel_low = sel_part.to_ascii_lowercase();
+        if sel_low.starts_with("@media") || sel_low.starts_with("@supports") {
+            rules.extend(parse_css_rules(decl_part));
+            continue;
+        }
+        if sel_low.starts_with('@') {
             continue;
         }
         let selectors = parse_selectors(sel_part);
@@ -1313,18 +1341,18 @@ fn selector_specificity(sel: &Selector) -> Specificity {
 fn strip_css_comments(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
-    let bytes = s.as_bytes();
-    while i < bytes.len() {
-        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
-            // find */
-            let mut j = i + 2;
-            while j + 1 < bytes.len() && !(bytes[j] == b'*' && bytes[j + 1] == b'/') {
-                j += 1;
+    while i < s.len() {
+        if let Some(rel) = s[i..].find("/*") {
+            out.push_str(&s[i..i + rel]);
+            let after_open = i + rel + 2;
+            if let Some(close_rel) = s[after_open..].find("*/") {
+                i = after_open + close_rel + 2;
+            } else {
+                break;
             }
-            i = j + 2;
         } else {
-            out.push(bytes[i] as char);
-            i += 1;
+            out.push_str(&s[i..]);
+            break;
         }
     }
     out

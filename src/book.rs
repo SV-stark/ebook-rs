@@ -6,7 +6,7 @@ use crate::error::EbookError;
 use crate::layout::{AssetDeliveryStrategy, RenditionLayout};
 use crate::locations::Locations;
 use crate::metadata::{ManifestItem, Metadata, PageProgressionDirection, SpineItem};
-use crate::nav::{Landmark, NavPoint, PageListItem, parse_landmarks, parse_nav_xhtml, parse_ncx};
+use crate::nav::{Landmark, NavPoint, PageListItem, parse_nav_xhtml, parse_ncx};
 use crate::opf::parse_opf;
 use crate::search::{SearchEngine, SearchResult};
 use crate::section::Section;
@@ -119,6 +119,7 @@ pub struct Book {
     pub(crate) lcp_passphrase: Option<String>,
     /// Parsed Readium LCP license, when the book is (or was) LCP-protected.
     pub(crate) lcp_license: Option<crate::lcp::LcpLicense>,
+    pub(crate) lcp_encryption: crate::lcp::LcpEncryptionMap,
     pub(crate) before_display_hooks: Vec<BeforeDisplayHook>,
     pub(crate) media_overlays: AHashMap<String, crate::media_overlay::MediaOverlayPackage>,
     pub(crate) render_cache: parking_lot::Mutex<RenderCache>,
@@ -145,6 +146,7 @@ impl Clone for Book {
             font_deobfuscator: self.font_deobfuscator.clone(),
             lcp_passphrase: self.lcp_passphrase.clone(),
             lcp_license: self.lcp_license.clone(),
+            lcp_encryption: self.lcp_encryption.clone(),
             before_display_hooks: self.before_display_hooks.clone(),
             media_overlays: self.media_overlays.clone(),
             render_cache: parking_lot::Mutex::new(self.render_cache.lock().clone()),
@@ -185,6 +187,30 @@ impl Book {
         Self::from_bytes_with_title(&bytes, filename)
     }
 
+    /// Open an eBook from a file path with an optional Readium LCP passphrase.
+    pub fn from_file_with_passphrase<P: AsRef<Path>>(
+        path: P,
+        passphrase: &str,
+    ) -> Result<Self, EbookError> {
+        let p = path.as_ref();
+        let bytes = std::fs::read(p).map_err(|e| {
+            EbookError::Io(format!("Failed to read ebook file {}: {}", p.display(), e))
+        })?;
+        let filename = p.file_stem().and_then(|s| s.to_str()).unwrap_or("eBook");
+        Self::from_bytes_with_title_and_passphrase(&bytes, filename, Some(passphrase))
+    }
+
+    /// Open an EPUB lazily from a file path (sections are hydrated on demand).
+    pub fn from_file_lazy<P: AsRef<Path>>(path: P) -> Result<Self, EbookError> {
+        let p = path.as_ref();
+        let file = std::fs::File::open(p).map_err(|e| {
+            EbookError::Io(format!("Failed to open ebook file {}: {}", p.display(), e))
+        })?;
+        let filename = p.file_stem().and_then(|s| s.to_str()).unwrap_or("eBook");
+        let archive = EpubArchive::from_reader(file)?;
+        Self::from_archive_lazy(archive, filename)
+    }
+
     /// Open an EPUB, MOBI, AZW3, FB2, LIT, CBZ, PDF, ODT, DOCX, RTF, TXT, or MD ebook from a
     /// in-memory byte slice. Format is detected from magic bytes / container probing.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, EbookError> {
@@ -215,18 +241,14 @@ impl Book {
             && let Ok(archive) = EpubArchive::from_bytes(bytes)
         {
             if archive.contains("META-INF/container.xml") {
-                if let Ok(book) = Self::from_archive_with_passphrase(archive.clone(), passphrase) {
-                    return Ok(book);
-                }
+                return Self::from_archive_with_passphrase(archive, passphrase);
             } else if archive.contains("word/document.xml") {
-                if let Ok(docx) = crate::docx::DocxBook::parse(bytes, title_fallback) {
-                    return Ok(docx);
-                }
+                return crate::docx::DocxBook::parse(bytes, title_fallback);
             } else if archive.contains("ppt/presentation.xml") {
-                if let Ok(pptx) = crate::formats::parse_pptx(&archive, title_fallback) {
-                    return Ok(pptx);
-                }
-            } else if (archive.contains("content.xml") || archive.contains("meta.xml"))
+                return crate::formats::parse_pptx(&archive, title_fallback);
+            } else if archive.contains("content.xml") && archive.contains("meta.xml") {
+                return crate::odt::OdtBook::parse(bytes, title_fallback);
+            } else if archive.contains("content.xml")
                 && let Ok(odt) = crate::odt::OdtBook::parse(bytes, title_fallback)
             {
                 return Ok(odt);
@@ -384,6 +406,9 @@ impl Book {
                             .and_then(|s| crate::lcp::LcpLicense::parse(&s).ok());
                         match parsed {
                             Some(license) => {
+                                if let Err(msg) = license.validate_passphrase(pp) {
+                                    return Err(EbookError::DrmProtected(msg));
+                                }
                                 lcp_license = Some(license);
                             }
                             None => {
@@ -399,7 +424,6 @@ impl Book {
                             "DRM protected eBook (ADEPT). Decryption keys are required to read encrypted content.".to_string(),
                         ));
                     }
-                    let _ = pp;
                 }
             }
         }
@@ -433,16 +457,16 @@ impl Book {
             {
                 toc = points;
             }
-            landmarks = parse_landmarks(&nav_html);
-            page_list = crate::nav::parse_page_list(&nav_html);
+            landmarks = crate::nav::parse_landmarks_with_base(&nav_html, &nav_item.full_path);
+            page_list = crate::nav::parse_page_list_with_base(&nav_html, &nav_item.full_path);
         }
 
         // Parse META-INF/encryption.xml if present
-        let font_deobfuscator = if let Ok(xml) = archive.read_string("META-INF/encryption.xml") {
-            FontDeobfuscator::parse_encryption_xml(&xml)
-        } else {
-            FontDeobfuscator::parse_encryption_xml("")
-        };
+        let enc_xml = archive
+            .read_string("META-INF/encryption.xml")
+            .unwrap_or_default();
+        let font_deobfuscator = FontDeobfuscator::parse_encryption_xml(&enc_xml);
+        let lcp_encryption = crate::lcp::LcpEncryptionMap::parse_encryption_xml(&enc_xml);
 
         // Load spine sections
         let mut sections = Vec::new();
@@ -465,13 +489,55 @@ impl Book {
                         viewport_height: None,
                     });
                 } else {
-                    match Section::new(
-                        idx,
-                        spine_item.idref.clone(),
-                        man_item.href.clone(),
-                        man_item.full_path.clone(),
-                        &archive,
-                    ) {
+                    let lcp_html = if let (Some(lic), Some(pp)) = (&lcp_license, &lcp_passphrase)
+                        && lcp_encryption.is_encrypted(&man_item.full_path)
+                    {
+                        archive
+                            .read_bytes(&man_item.full_path)
+                            .ok()
+                            .and_then(|raw| {
+                                crate::lcp::LcpDecryptor::decrypt_resource(
+                                    &raw,
+                                    pp,
+                                    lic,
+                                    lcp_encryption.is_compressed(&man_item.full_path),
+                                )
+                                .ok()
+                            })
+                    } else {
+                        None
+                    };
+                    let section_res = if let Some(decrypted_bytes) = lcp_html {
+                        let raw_html =
+                            crate::dom::decode_bytes_with_encoding(&decrypted_bytes, None);
+                        let plain_text = crate::section::extract_plain_text(&raw_html);
+                        let plain_text_lower = plain_text.to_lowercase();
+                        let char_count = plain_text.chars().count();
+                        let (viewport_width, viewport_height) =
+                            crate::section::parse_viewport_meta(&raw_html);
+                        Ok(Section {
+                            index: idx,
+                            idref: spine_item.idref.clone(),
+                            href: man_item.href.clone(),
+                            full_path: man_item.full_path.clone(),
+                            processed_html: raw_html.clone(),
+                            raw_html,
+                            plain_text,
+                            plain_text_lower,
+                            char_count,
+                            viewport_width,
+                            viewport_height,
+                        })
+                    } else {
+                        Section::new(
+                            idx,
+                            spine_item.idref.clone(),
+                            man_item.href.clone(),
+                            man_item.full_path.clone(),
+                            &archive,
+                        )
+                    };
+                    match section_res {
                         Ok(section) => {
                             locations.add_spine_section(section.index, &section.plain_text);
                             sections.push(section);
@@ -526,6 +592,30 @@ impl Book {
             }
         }
 
+        let mut layout = RenditionLayout::default();
+        if let Some(v) = opf.metadata.meta_properties.get("rendition:layout")
+            && v.eq_ignore_ascii_case("pre-paginated")
+        {
+            layout.layout_mode = crate::layout::LayoutMode::PrePaginated;
+        }
+        if let Some(v) = opf.metadata.meta_properties.get("rendition:spread") {
+            layout.spread_mode = match v.to_ascii_lowercase().as_str() {
+                "none" => crate::layout::SpreadMode::None,
+                "both" | "landscape" => crate::layout::SpreadMode::Double,
+                "portrait" => crate::layout::SpreadMode::Single,
+                _ => crate::layout::SpreadMode::Auto,
+            };
+        }
+        if let Some(v) = opf.metadata.meta_properties.get("rendition:flow") {
+            layout.flow_mode = match v.to_ascii_lowercase().as_str() {
+                "scrolled-doc" | "scrolled-continuous" => crate::layout::FlowMode::Scrolled,
+                _ => crate::layout::FlowMode::Paginated,
+            };
+        }
+        if opf.metadata.direction == crate::metadata::PageProgressionDirection::Rtl {
+            layout.writing_mode = crate::layout::WritingMode::HorizontalRtl;
+        }
+
         Ok(Self {
             archive,
             opf,
@@ -535,10 +625,11 @@ impl Book {
             sections,
             locations,
             annotations: AnnotationManager::new(),
-            layout: RenditionLayout::default(),
+            layout,
             font_deobfuscator,
             lcp_passphrase,
             lcp_license,
+            lcp_encryption,
             before_display_hooks: Vec::new(),
             media_overlays,
             render_cache: parking_lot::Mutex::new(RenderCache::default()),
@@ -739,11 +830,34 @@ impl Book {
     }
 
     /// Retrieve raw resource bytes and MIME type for on-demand HTTP streaming or WASM Blob URL creation.
+    /// Automatically applies Readium LCP decryption and IDPF/Adobe font de-obfuscation when needed.
     pub fn get_resource_bytes(&self, path: &str) -> Result<(Vec<u8>, &'static str), EbookError> {
         let clean_path = path.strip_prefix("resource/").unwrap_or(path);
-        let bytes = self.archive.read_bytes(clean_path)?;
+        let bytes = self.read_archive_bytes_decrypted(clean_path)?;
         let mime = EpubArchive::get_mime_type(clean_path);
         Ok((bytes, mime))
+    }
+
+    /// Read archive bytes and apply LCP decryption and/or font de-obfuscation if configured.
+    pub(crate) fn read_archive_bytes_decrypted(&self, path: &str) -> Result<Vec<u8>, EbookError> {
+        let mut bytes = self.archive.read_bytes(path)?;
+        if let (Some(lic), Some(pp)) = (&self.lcp_license, &self.lcp_passphrase)
+            && self.lcp_encryption.is_encrypted(path)
+        {
+            bytes = crate::lcp::LcpDecryptor::decrypt_resource(
+                &bytes,
+                pp,
+                lic,
+                self.lcp_encryption.is_compressed(path),
+            )
+            .map_err(EbookError::DrmProtected)?;
+        }
+        if self.font_deobfuscator.is_encrypted(path)
+            && let Some(ref id) = self.opf.metadata.identifier
+        {
+            self.font_deobfuscator.deobfuscate(path, &mut bytes, id);
+        }
+        Ok(bytes)
     }
 
     /// Automatically detects the primary language of the book using `whatlang`.
@@ -852,6 +966,12 @@ impl Book {
             }
         }
 
+        let enc_xml = archive
+            .read_string("META-INF/encryption.xml")
+            .unwrap_or_default();
+        let font_deobfuscator = FontDeobfuscator::parse_encryption_xml(&enc_xml);
+        let lcp_encryption = crate::lcp::LcpEncryptionMap::parse_encryption_xml(&enc_xml);
+
         Ok(Self {
             archive,
             opf: cache.opf,
@@ -862,9 +982,10 @@ impl Book {
             locations: cache.locations,
             annotations: cache.annotations,
             layout: cache.layout,
-            font_deobfuscator: FontDeobfuscator::new(),
+            font_deobfuscator,
             lcp_passphrase: None,
             lcp_license: None,
+            lcp_encryption,
             before_display_hooks: Vec::new(),
             media_overlays: cache.media_overlays,
             render_cache: parking_lot::Mutex::new(RenderCache::default()),
@@ -947,13 +1068,35 @@ impl Book {
                 spine_item.idref
             ))
         })?;
-        let mut section = Section::new(
-            index,
-            spine_item.idref.clone(),
-            man_item.href.clone(),
-            man_item.full_path.clone(),
-            &self.archive,
-        )?;
+        let mut section = if self.lcp_encryption.is_encrypted(&man_item.full_path) {
+            let bytes = self.read_archive_bytes_decrypted(&man_item.full_path)?;
+            let raw_html = crate::dom::decode_bytes_with_encoding(&bytes, None);
+            let plain_text = crate::section::extract_plain_text(&raw_html);
+            let plain_text_lower = plain_text.to_lowercase();
+            let char_count = plain_text.chars().count();
+            let (viewport_width, viewport_height) = crate::section::parse_viewport_meta(&raw_html);
+            Section {
+                index,
+                idref: spine_item.idref.clone(),
+                href: man_item.href.clone(),
+                full_path: man_item.full_path.clone(),
+                processed_html: raw_html.clone(),
+                raw_html,
+                plain_text,
+                plain_text_lower,
+                char_count,
+                viewport_width,
+                viewport_height,
+            }
+        } else {
+            Section::new(
+                index,
+                spine_item.idref.clone(),
+                man_item.href.clone(),
+                man_item.full_path.clone(),
+                &self.archive,
+            )?
+        };
         // Inline assets
         section.processed_html = crate::section::process_section_resources_with_strategy(
             &section.raw_html,
@@ -962,15 +1105,8 @@ impl Book {
             &self.layout.asset_delivery,
         );
         // RTL injection
-        if self.opf.metadata.direction == crate::metadata::PageProgressionDirection::Rtl
-            && !section.processed_html.contains("dir=\"rtl\"")
-            && !section.processed_html.contains("dir='rtl'")
-        {
-            section.processed_html = section.processed_html.replace("<html", "<html dir=\"rtl\"");
-            if !section.processed_html.contains("dir=\"rtl\"") {
-                section.processed_html =
-                    section.processed_html.replace("<body", "<body dir=\"rtl\"");
-            }
+        if self.opf.metadata.direction == crate::metadata::PageProgressionDirection::Rtl {
+            inject_rtl_dir(&mut section.processed_html);
         }
         // Script sanitization
         if !self.layout.allow_scripted_content {
@@ -991,12 +1127,34 @@ impl Book {
             .or_else(|| self.sections.get(index))
     }
 
-    /// Retrieve a section by spine index (applying pre-display hooks and automatic RTL dir="rtl" injection).
-    fn hydrate_section_data(archive: &EpubArchive, section: &mut Section) {
-        if section.raw_html.is_empty()
-            && !section.full_path.is_empty()
-            && let Ok(raw) = archive.read_string(&section.full_path)
+    /// Hydrate a section from `archive` (decrypting via LCP if configured).
+    fn hydrate_section_with_lcp(
+        archive: &EpubArchive,
+        lcp_encryption: &crate::lcp::LcpEncryptionMap,
+        lcp_license: &Option<crate::lcp::LcpLicense>,
+        lcp_passphrase: &Option<String>,
+        section: &mut Section,
+    ) {
+        if !section.raw_html.is_empty() || section.full_path.is_empty() {
+            return;
+        }
+        let raw_opt = if let (Some(lic), Some(pp)) = (lcp_license, lcp_passphrase)
+            && lcp_encryption.is_encrypted(&section.full_path)
         {
+            archive.read_bytes(&section.full_path).ok().and_then(|raw| {
+                crate::lcp::LcpDecryptor::decrypt_resource(
+                    &raw,
+                    pp,
+                    lic,
+                    lcp_encryption.is_compressed(&section.full_path),
+                )
+                .ok()
+                .map(|bytes| crate::dom::decode_bytes_with_encoding(&bytes, None))
+            })
+        } else {
+            archive.read_string(&section.full_path).ok()
+        };
+        if let Some(raw) = raw_opt {
             if let (Some(w), Some(h)) = crate::section::parse_viewport_meta(&raw) {
                 section.viewport_width = Some(w);
                 section.viewport_height = Some(h);
@@ -1012,7 +1170,13 @@ impl Book {
     /// Hydrate all sections in-place if they were lazily loaded.
     pub fn hydrate_all_sections(&mut self) {
         for section in &mut self.sections {
-            Self::hydrate_section_data(&self.archive, section);
+            Self::hydrate_section_with_lcp(
+                &self.archive,
+                &self.lcp_encryption,
+                &self.lcp_license,
+                &self.lcp_passphrase,
+                section,
+            );
         }
     }
 
@@ -1032,7 +1196,13 @@ impl Book {
             section.viewport_height = cached.viewport_height;
             return;
         }
-        Self::hydrate_section_data(&self.archive, section);
+        Self::hydrate_section_with_lcp(
+            &self.archive,
+            &self.lcp_encryption,
+            &self.lcp_license,
+            &self.lcp_passphrase,
+            section,
+        );
         if !section.raw_html.is_empty() {
             self.hydrated_cache
                 .lock()
@@ -1096,15 +1266,8 @@ impl Book {
         }
 
         // F6 Fix: Automatic RTL dir="rtl" injection at render time
-        if is_rtl
-            && !section.processed_html.contains("dir=\"rtl\"")
-            && !section.processed_html.contains("dir='rtl'")
-        {
-            section.processed_html = section.processed_html.replace("<html", "<html dir=\"rtl\"");
-            if !section.processed_html.contains("dir=\"rtl\"") {
-                section.processed_html =
-                    section.processed_html.replace("<body", "<body dir=\"rtl\"");
-            }
+        if is_rtl {
+            inject_rtl_dir(&mut section.processed_html);
         }
 
         // Sanitize script content if scripted content is disabled for security
@@ -1200,6 +1363,7 @@ impl Book {
     pub fn get_merged_stylesheet(&self) -> String {
         let sections = self.get_all_sections_hydrated();
         let mut merged = String::new();
+        let mut seen_paths = ahash::AHashSet::new();
         for section in &sections {
             let section_dir = if let Some(idx) = section.full_path.rfind('/') {
                 &section.full_path[..idx]
@@ -1208,6 +1372,9 @@ impl Book {
             };
             for (_, _, href_val) in crate::section::regex_find_link_css(&section.raw_html) {
                 let res_path = crate::archive::resolve_relative_path(section_dir, &href_val);
+                if !seen_paths.insert(res_path.clone()) {
+                    continue;
+                }
                 if let Ok(css_text) = self.archive.read_string(&res_path) {
                     let processed =
                         crate::section::process_css_resources(&css_text, &res_path, &self.archive);
@@ -1234,8 +1401,91 @@ impl Book {
     /// The cap is enforced during the scan, so a highly common query cannot force allocation of
     /// the full (potentially millions strong) match set.
     pub fn search_limited(&self, query: &str, max_results: Option<usize>) -> Vec<SearchResult> {
+        self.search_with_options(query, false, max_results)
+    }
+
+    /// Full-text search with configurable case sensitivity and result limit.
+    pub fn search_with_options(
+        &self,
+        query: &str,
+        case_sensitive: bool,
+        max_results: Option<usize>,
+    ) -> Vec<SearchResult> {
         let sections = self.get_all_sections_hydrated();
-        SearchEngine::search_limited(&sections, query, false, max_results)
+        SearchEngine::search_limited(&sections, query, case_sensitive, max_results)
+    }
+
+    /// Look up the EPUB 3 Media Overlay (SMIL) package associated with `spine_index`, if any.
+    pub fn media_overlay_for_section(
+        &self,
+        spine_index: usize,
+    ) -> Option<&crate::media_overlay::MediaOverlayPackage> {
+        let spine_item = self.opf.spine.get(spine_index)?;
+        let man_item = self.opf.manifest.get(&spine_item.idref)?;
+        let mo_id = man_item.media_overlay.as_deref()?;
+        let mo_item = self.opf.manifest.get(mo_id)?;
+        self.media_overlays.get(&mo_item.full_path)
+    }
+
+    /// Extract footnotes for `spine_index`, resolving both same-section notes and cross-file endnotes.
+    pub fn footnotes_for_section(&self, spine_index: usize) -> Vec<crate::footnote::Footnote> {
+        let Ok(section) = self.get_section(spine_index) else {
+            return Vec::new();
+        };
+        let mut notes = crate::footnote::parse_footnotes_from_html(&section.raw_html);
+        let section_dir = section
+            .full_path
+            .rfind('/')
+            .map_or("", |idx| &section.full_path[..idx]);
+
+        // Also resolve cross-file noteref links (e.g. href="endnotes.xhtml#fn1")
+        let html = &section.raw_html;
+        let mut search_idx = 0;
+        while let Some(pos) = find_ignore_case(&html[search_idx..], "<a") {
+            let abs = search_idx + pos;
+            if let Some(after) = html.as_bytes().get(abs + 2)
+                && !after.is_ascii_whitespace()
+            {
+                search_idx = abs + 2;
+                continue;
+            }
+            let Some(close_rel) = html[abs..].find('>') else {
+                break;
+            };
+            let tag = &html[abs..=abs + close_rel];
+            let tag_low = tag.to_ascii_lowercase();
+            let is_noteref = tag_low.contains("noteref")
+                || tag_low.contains("footnote")
+                || tag_low.contains("endnote");
+            if is_noteref
+                && let Some(href) = extract_attr_value_simple(tag, "href")
+                && let Some((file_part, target_id)) = href.split_once('#')
+                && !file_part.is_empty()
+                && !target_id.is_empty()
+            {
+                let target_path = crate::archive::resolve_relative_path(section_dir, file_part);
+                if let Ok(target_doc) = self.archive.read_string(&target_path)
+                    && let Some((target_html, target_text)) =
+                        crate::footnote::extract_footnote_target(&target_doc, target_id)
+                    && !notes
+                        .iter()
+                        .any(|n| n.target_id == target_id && n.href == href)
+                {
+                    let label = extract_attr_value_simple(tag, "id")
+                        .unwrap_or_else(|| target_id.to_string());
+                    notes.push(crate::footnote::Footnote {
+                        id: label.clone(),
+                        href: href.clone(),
+                        target_id: target_id.to_string(),
+                        label: target_id.to_string(),
+                        html_content: target_html,
+                        plain_text: target_text,
+                    });
+                }
+            }
+            search_idx = abs + close_rel + 1;
+        }
+        notes
     }
 
     /// Build a Readium-style location map from this book's spine sections, without mutating the
@@ -1650,9 +1900,16 @@ impl Book {
     }
 
     #[cfg(feature = "mmap")]
-    /// Open eBook from a file using zero-copy memory-mapped I/O (via `memmap2`).
+    /// Open eBook from a file using memory-mapped I/O (via `memmap2`).
     pub fn from_mmap<P: AsRef<std::path::Path>>(path: P) -> Result<Self, EbookError> {
         let p = path.as_ref();
+        if p.is_dir()
+            || p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("opf"))
+        {
+            return crate::formats::parse_oeb_path(p);
+        }
         let file = std::fs::File::open(p)
             .map_err(|e| EbookError::Io(format!("Failed to open file for mmap: {}", e)))?;
         // SAFETY: The file handle `file` is opened read-only and memory-mapped
@@ -1662,172 +1919,25 @@ impl Book {
             memmap2::Mmap::map(&file)
                 .map_err(|e| EbookError::Io(format!("Failed to memory-map file: {}", e)))?
         };
-        Self::from_bytes(&mmap)
+        let filename = p.file_stem().and_then(|s| s.to_str()).unwrap_or("eBook");
+        if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+            let ext_l = ext.to_ascii_lowercase();
+            match ext_l.as_str() {
+                "typ" | "typst" => return crate::formats::parse_typst(&mmap, filename),
+                "adoc" | "asciidoc" => return crate::formats::parse_adoc(&mmap, filename),
+                "org" => return crate::formats::parse_org(&mmap, filename),
+                "rst" => return crate::formats::parse_rst(&mmap, filename),
+                "tex" | "latex" => return crate::formats::parse_tex(&mmap, filename),
+                _ => {}
+            }
+        }
+        Self::from_bytes_with_title(&mmap, filename)
     }
 
     /// Export any loaded eBook (EPUB, MOBI, AZW3, FB2, LIT, CBZ, PDF, ODT, TXT, MD) as a clean,
     /// compliant EPUB 3 ZIP archive buffer.
     pub fn export_epub3_bytes(&self) -> Result<Vec<u8>, EbookError> {
-        use std::io::Write;
-        use zip::write::FileOptions;
-
-        let mut zip_buf = Vec::new();
-        {
-            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut zip_buf));
-
-            let stored_options = FileOptions::<()>::default()
-                .compression_method(zip::CompressionMethod::Stored)
-                .unix_permissions(0o644);
-            zip.start_file("mimetype", stored_options)
-                .map_err(|e| EbookError::Zip(format!("Failed to write mimetype: {}", e)))?;
-            zip.write_all(b"application/epub+zip")
-                .map_err(|e| EbookError::Io(format!("Failed to write mimetype content: {}", e)))?;
-
-            let deflated_options = FileOptions::<()>::default()
-                .compression_method(zip::CompressionMethod::Deflated)
-                .unix_permissions(0o644);
-
-            zip.start_file("META-INF/container.xml", deflated_options)
-                .map_err(|e| EbookError::Zip(format!("Failed to write container.xml: {}", e)))?;
-            let container_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
-<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-  <rootfiles>
-    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
-  </rootfiles>
-</container>"#;
-            zip.write_all(container_xml.as_bytes()).map_err(|e| {
-                EbookError::Io(format!("Failed to write container.xml content: {}", e))
-            })?;
-
-            for section in self.get_all_sections_hydrated() {
-                let sec_path = format!("OEBPS/section_{}.html", section.index);
-                zip.start_file(&sec_path, deflated_options)
-                    .map_err(|e| EbookError::Zip(format!("Failed to write {}: {}", sec_path, e)))?;
-
-                let html_source = if section.raw_html.is_empty() {
-                    &section.processed_html
-                } else {
-                    &section.raw_html
-                };
-
-                let inlined = crate::section::process_section_resources_with_strategy(
-                    html_source,
-                    &section.full_path,
-                    &self.archive,
-                    &self.layout.asset_delivery,
-                );
-                let html_source = if inlined.trim().is_empty() {
-                    html_source
-                } else {
-                    &inlined
-                };
-
-                let trimmed = html_source.trim();
-                let trimmed_low = trimmed.to_lowercase();
-                let doc_html = if trimmed_low.starts_with("<!doctype")
-                    || trimmed_low.starts_with("<?xml")
-                    || trimmed_low.starts_with("<html")
-                {
-                    html_source.to_string()
-                } else {
-                    format!(
-                        "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\">\n<head><title>Section {}</title></head>\n<body>\n{}\n</body>\n</html>",
-                        section.index + 1,
-                        html_source
-                    )
-                };
-                zip.write_all(doc_html.as_bytes()).map_err(|e| {
-                    EbookError::Io(format!("Failed to write {} content: {}", sec_path, e))
-                })?;
-            }
-
-            zip.start_file("OEBPS/nav.xhtml", deflated_options)
-                .map_err(|e| EbookError::Zip(format!("Failed to write nav.xhtml: {}", e)))?;
-            let mut nav_html = String::from(
-                "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<head><title>Navigation</title></head>\n<body>\n<nav epub:type=\"toc\" id=\"toc\">\n",
-            );
-            render_nav_points_xml(&self.toc, &mut nav_html, &self.sections);
-            nav_html.push_str("</nav>\n</body>\n</html>");
-            zip.write_all(nav_html.as_bytes())
-                .map_err(|e| EbookError::Io(format!("Failed to write nav.xhtml content: {}", e)))?;
-
-            zip.start_file("OEBPS/content.opf", deflated_options)
-                .map_err(|e| EbookError::Zip(format!("Failed to write content.opf: {}", e)))?;
-
-            let uuid_str = generate_rfc9562_uuid_v5(
-                self.opf.metadata.identifier.as_deref(),
-                &self.opf.metadata.title,
-                &self.opf.metadata.creators,
-                self.sections.len(),
-            );
-            let lang = self
-                .opf
-                .metadata
-                .languages
-                .first()
-                .map(|s| s.as_str())
-                .unwrap_or("en");
-            let mut opf_xml = format!(
-                r#"<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">
-  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:identifier id="pub-id">urn:uuid:{}</dc:identifier>
-    <dc:title>{}</dc:title>
-    <dc:language>{}</dc:language>
-"#,
-                uuid_str,
-                xml_escape(&self.opf.metadata.title),
-                xml_escape(lang)
-            );
-            use std::fmt::Write as _;
-            // Emit dc:creator for every author
-            for creator in &self.opf.metadata.creators {
-                let _ = writeln!(
-                    opf_xml,
-                    "    <dc:creator>{}</dc:creator>",
-                    xml_escape(creator)
-                );
-            }
-            let modified_ts = crate::validator::format_dcterms_modified(
-                self.opf.metadata.modified_date.as_deref(),
-            );
-            let _ = writeln!(
-                opf_xml,
-                "    <meta property=\"dcterms:modified\">{}</meta>",
-                xml_escape(&modified_ts)
-            );
-            opf_xml.push_str("  </metadata>\n  <manifest>\n    <item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n");
-
-            for section in &self.sections {
-                let _ = writeln!(
-                    opf_xml,
-                    "    <item id=\"sec_{}\" href=\"section_{}.html\" media-type=\"application/xhtml+xml\"/>",
-                    section.index, section.index
-                );
-            }
-
-            let spine_dir_attr = match self.opf.metadata.direction {
-                crate::metadata::PageProgressionDirection::Rtl => {
-                    " page-progression-direction=\"rtl\""
-                }
-                _ => "",
-            };
-            let _ = writeln!(opf_xml, "  </manifest>\n  <spine{spine_dir_attr}>");
-            for section in &self.sections {
-                let _ = writeln!(opf_xml, "    <itemref idref=\"sec_{}\"/>", section.index);
-            }
-            opf_xml.push_str("  </spine>\n</package>");
-
-            zip.write_all(opf_xml.as_bytes()).map_err(|e| {
-                EbookError::Io(format!("Failed to write content.opf content: {}", e))
-            })?;
-
-            zip.finish().map_err(|e| {
-                EbookError::Zip(format!("Failed to finalize EPUB ZIP archive: {}", e))
-            })?;
-        }
-
-        Ok(zip_buf)
+        crate::validator::UniversalEpub3Exporter::export(self).map_err(EbookError::Custom)
     }
 
     /// Export this loaded eBook as an Amazon KFX (KF10) container byte buffer.
@@ -2040,6 +2150,175 @@ impl Book {
         crate::optimizer::EpubOptimizer::optimize(&mut cloned, options);
         cloned.export_epub3_bytes()
     }
+
+    /// Export loaded eBook to any supported output format with custom [`ConversionOptions`].
+    pub fn export_format_bytes_with_options(
+        &self,
+        format: &str,
+        options: &ConversionOptions,
+    ) -> Result<Vec<u8>, EbookError> {
+        let fmt = format.trim().trim_start_matches('.').to_ascii_lowercase();
+        let has_book_overrides = options.title.is_some()
+            || options.author.is_some()
+            || options.cover_image.is_some()
+            || options.extra_css.is_some();
+
+        let working_book;
+        let book_ref = if has_book_overrides {
+            let mut b = self.clone();
+            if let Some(ref t) = options.title {
+                b.opf.metadata.title = t.clone();
+            }
+            if let Some(ref a) = options.author {
+                b.opf.metadata.creators = vec![a.clone()];
+            }
+            if let Some((ref bytes, ref ext)) = options.cover_image {
+                let clean_ext = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+                let cover_path = format!("OEBPS/cover_override.{clean_ext}");
+                b.archive.insert(&cover_path, bytes.clone());
+                b.opf.metadata.cover_href = Some(cover_path.clone());
+                b.opf.metadata.cover_id = Some("cover_override".to_string());
+                b.opf.manifest.insert(
+                    "cover_override".to_string(),
+                    crate::metadata::ManifestItem {
+                        id: "cover_override".to_string(),
+                        href: format!("cover_override.{clean_ext}"),
+                        full_path: cover_path,
+                        media_type: EpubArchive::get_mime_type(&format!("cover.{clean_ext}"))
+                            .to_string(),
+                        properties: vec!["cover-image".to_string()],
+                        fallback: None,
+                        media_overlay: None,
+                    },
+                );
+            }
+            if let Some(ref css) = options.extra_css {
+                let css_path = "OEBPS/extra_override.css";
+                b.archive.insert(css_path, css.as_bytes().to_vec());
+                let style_tag = format!("<style>{css}</style>");
+                b.hydrate_all_sections();
+                for sec in &mut b.sections {
+                    if let Some(pos) = sec.raw_html.rfind("</head>") {
+                        sec.raw_html.insert_str(pos, &style_tag);
+                    } else {
+                        sec.raw_html = format!("{style_tag}{}", sec.raw_html);
+                    }
+                    sec.processed_html = sec.raw_html.clone();
+                }
+                b.invalidate_render_cache();
+            }
+            working_book = b;
+            &working_book
+        } else {
+            self
+        };
+
+        if fmt == "pdf" {
+            return crate::formats::export_pdf_bytes_with_options(book_ref, options);
+        }
+        if (fmt == "epub" || fmt == "epub3") && options.optimize_epub {
+            return book_ref
+                .export_optimized_epub3_bytes(&crate::optimizer::EpubOptimizerOptions::default());
+        }
+        book_ref.export_format_bytes(format)
+    }
+}
+
+/// Configuration options for format conversions via [`Book::export_format_bytes_with_options`].
+#[derive(Debug, Clone)]
+pub struct ConversionOptions {
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub cover_image: Option<(Vec<u8>, String)>,
+    pub extra_css: Option<String>,
+    pub pdf_page_width: f32,
+    pub pdf_page_height: f32,
+    pub pdf_margin: f32,
+    pub pdf_font_size: f32,
+    pub optimize_epub: bool,
+}
+
+impl Default for ConversionOptions {
+    fn default() -> Self {
+        Self {
+            title: None,
+            author: None,
+            cover_image: None,
+            extra_css: None,
+            pdf_page_width: 612.0,
+            pdf_page_height: 792.0,
+            pdf_margin: 54.0,
+            pdf_font_size: 11.0,
+            optimize_epub: false,
+        }
+    }
+}
+
+impl ConversionOptions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+    pub fn with_author(mut self, author: impl Into<String>) -> Self {
+        self.author = Some(author.into());
+        self
+    }
+    pub fn with_cover_image(mut self, bytes: Vec<u8>, ext: impl Into<String>) -> Self {
+        self.cover_image = Some((bytes, ext.into()));
+        self
+    }
+    pub fn with_extra_css(mut self, css: impl Into<String>) -> Self {
+        self.extra_css = Some(css.into());
+        self
+    }
+    pub fn with_pdf_page_size(mut self, width: f32, height: f32) -> Self {
+        self.pdf_page_width = width;
+        self.pdf_page_height = height;
+        self
+    }
+    pub fn with_pdf_margin(mut self, margin: f32) -> Self {
+        self.pdf_margin = margin;
+        self
+    }
+    pub fn with_pdf_font_size(mut self, font_size: f32) -> Self {
+        self.pdf_font_size = font_size;
+        self
+    }
+    pub fn with_optimize_epub(mut self, optimize: bool) -> Self {
+        self.optimize_epub = optimize;
+        self
+    }
+}
+
+fn inject_rtl_dir(html: &mut String) {
+    let low = html.to_ascii_lowercase();
+    if low.contains("dir=\"rtl\"") || low.contains("dir='rtl'") || low.contains("dir=\"ltr\"") {
+        return;
+    }
+    if let Some(pos) = low.find("<html") {
+        html.insert_str(pos + 5, " dir=\"rtl\"");
+    } else if let Some(pos) = low.find("<body") {
+        html.insert_str(pos + 5, " dir=\"rtl\"");
+    }
+}
+
+fn extract_attr_value_simple(tag: &str, attr: &str) -> Option<String> {
+    let low = tag.to_ascii_lowercase();
+    for quote in ['"', '\''] {
+        for prefix in [' ', '\n', '\r', '\t'] {
+            let pat = format!("{prefix}{attr}={quote}");
+            if let Some(pos) = low.find(&pat) {
+                let val_start = pos + pat.len();
+                if let Some(end) = tag[val_start..].find(quote) {
+                    return Some(tag[val_start..val_start + end].to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 fn is_mobi_bytes(bytes: &[u8]) -> bool {
@@ -2081,20 +2360,25 @@ fn find_ignore_case(s: &str, pat: &str) -> Option<usize> {
 fn extract_first_img_src(html: &str) -> Option<String> {
     let mut i = 0;
     while i < html.len() {
-        if starts_with_ignore_case(&html[i..], "<img") {
+        let is_img = starts_with_ignore_case(&html[i..], "<img");
+        let is_svg_image = starts_with_ignore_case(&html[i..], "<image");
+        if is_img || is_svg_image {
             let tag_end = crate::section::find_tag_end(html, i).unwrap_or(html.len());
             let rem = &html[i..tag_end];
+            let attr_prefixes: &[&str] = if is_img {
+                &["src=\"", "src='"]
+            } else {
+                &["xlink:href=\"", "xlink:href='", "href=\"", "href='"]
+            };
             let mut j = 0;
             while j < rem.len() {
-                if starts_with_ignore_case(&rem[j..], "src=\"") {
-                    let val_start = j + 5;
-                    if let Some(end_idx) = rem[val_start..].find('"') {
-                        return Some(rem[val_start..val_start + end_idx].to_string());
-                    }
-                } else if starts_with_ignore_case(&rem[j..], "src='") {
-                    let val_start = j + 5;
-                    if let Some(end_idx) = rem[val_start..].find('\'') {
-                        return Some(rem[val_start..val_start + end_idx].to_string());
+                for prefix in attr_prefixes {
+                    if starts_with_ignore_case(&rem[j..], prefix) {
+                        let quote = prefix.as_bytes()[prefix.len() - 1] as char;
+                        let val_start = j + prefix.len();
+                        if let Some(end_idx) = rem[val_start..].find(quote) {
+                            return Some(rem[val_start..val_start + end_idx].to_string());
+                        }
                     }
                 }
                 if let Some(ch) = rem[j..].chars().next() {
@@ -2113,112 +2397,6 @@ fn extract_first_img_src(html: &str) -> Option<String> {
         }
     }
     None
-}
-
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
-}
-
-fn render_nav_points_xml(pts: &[NavPoint], out: &mut String, sections: &[Section]) {
-    render_nav_points_xml_depth(pts, out, 0, sections);
-}
-
-fn render_nav_points_xml_depth(
-    pts: &[NavPoint],
-    out: &mut String,
-    depth: usize,
-    sections: &[Section],
-) {
-    if depth > 32 || pts.is_empty() {
-        return;
-    }
-    out.push_str("<ol>\n");
-    for pt in pts {
-        let remapped_href = remap_toc_href(&pt.href, sections);
-        out.push_str(&format!(
-            "<li><a href=\"{}\">{}</a>",
-            xml_escape(&remapped_href),
-            xml_escape(&pt.label)
-        ));
-        if !pt.subitems.is_empty() {
-            out.push('\n');
-            render_nav_points_xml_depth(&pt.subitems, out, depth + 1, sections);
-        }
-        out.push_str("</li>\n");
-    }
-    out.push_str("</ol>\n");
-}
-
-fn remap_toc_href(href: &str, sections: &[Section]) -> String {
-    let parts: Vec<&str> = href.split('#').collect();
-    let path = parts[0];
-    let anchor = if parts.len() > 1 {
-        format!("#{}", parts[1])
-    } else {
-        String::new()
-    };
-
-    let norm_path = crate::archive::normalize_path(path);
-
-    for sec in sections {
-        let sec_norm = crate::archive::normalize_path(&sec.full_path);
-        if sec_norm == norm_path || sec_norm.ends_with(&norm_path) || norm_path.ends_with(&sec_norm)
-        {
-            return format!("section_{}.html{}", sec.index, anchor);
-        }
-    }
-
-    if let Some(sec) = sections.first() {
-        format!("section_{}.html{}", sec.index, anchor)
-    } else {
-        href.to_string()
-    }
-}
-
-fn generate_rfc9562_uuid_v5(
-    identifier: Option<&str>,
-    title: &str,
-    creators: &[String],
-    section_count: usize,
-) -> String {
-    // URL namespace UUID (RFC 9562 / RFC 4122 Appendix C: 6ba7b811-9dad-11d1-80b4-00c04fd430c8)
-    const NAMESPACE_URL: [u8; 16] = [
-        0x6b, 0xa7, 0xb8, 0x11, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30,
-        0xc8,
-    ];
-    let mut sha1 = sha1_smol::Sha1::new();
-    sha1.update(&NAMESPACE_URL);
-    if let Some(id) = identifier {
-        sha1.update(id.as_bytes());
-    }
-    sha1.update(b"\0");
-    sha1.update(title.as_bytes());
-    sha1.update(b"\0");
-    for creator in creators {
-        sha1.update(creator.as_bytes());
-        sha1.update(b"\0");
-    }
-    sha1.update(&section_count.to_le_bytes());
-
-    let digest = sha1.digest().bytes();
-    let mut b = [0u8; 16];
-    b.copy_from_slice(&digest[..16]);
-    // Version 5 (0101) and RFC 9562 variant (10xx)
-    b[6] = (b[6] & 0x0f) | 0x50;
-    b[8] = (b[8] & 0x3f) | 0x80;
-
-    format!(
-        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
-        u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
-        u16::from_be_bytes([b[4], b[5]]),
-        u16::from_be_bytes([b[6], b[7]]),
-        u16::from_be_bytes([b[8], b[9]]),
-        ((u64::from_be_bytes([b[10], b[11], b[12], b[13], b[14], b[15], 0, 0])) >> 16)
-    )
 }
 
 fn find_nearest_element_id_anchor(html: &str, char_offset: usize) -> Option<String> {
@@ -2350,8 +2528,14 @@ pub mod async_api {
         let bytes = tokio::fs::read(p)
             .await
             .map_err(|e| EbookError::Io(format!("Async read failed for {}: {}", p.display(), e)))?;
-        let filename = p.file_stem().and_then(|s| s.to_str()).unwrap_or("eBook");
-        Book::from_bytes_with_title(&bytes, filename)
+        let filename = p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("eBook")
+            .to_string();
+        tokio::task::spawn_blocking(move || Book::from_bytes_with_title(&bytes, &filename))
+            .await
+            .map_err(|e| EbookError::Custom(format!("Async book parse task failed: {}", e)))?
     }
 
     /// Asynchronously load an eBook by reading bytes via any async reader.

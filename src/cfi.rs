@@ -209,10 +209,6 @@ impl Cfi {
         for step in &self.path.steps {
             if step.indirection {
                 in_document = true;
-                if let Some(id) = &step.element_id {
-                    element_id = Some(id.clone());
-                    selectors.push(format!("#{}", id));
-                }
                 continue;
             }
             if !in_document {
@@ -221,7 +217,7 @@ impl Cfi {
             if let Some(id) = &step.element_id {
                 element_id = Some(id.clone());
                 selectors.push(format!("#{}", id));
-            } else if step.index >= 2 {
+            } else if step.index >= 2 && step.index.is_multiple_of(2) {
                 let child_num = step.index / 2;
                 selectors.push(format!("*:nth-child({})", child_num));
             }
@@ -269,7 +265,16 @@ impl Cfi {
 
     /// Convert back to formatted `epubcfi(...)` string.
     pub fn to_cfi_string(&self) -> String {
-        format!("epubcfi({})", format_path(&self.path))
+        if let (Some(start), Some(end)) = (&self.range_start, &self.range_end) {
+            format!(
+                "epubcfi({},{},{})",
+                format_path(&self.path),
+                format_path(start),
+                format_path(end)
+            )
+        } else {
+            format!("epubcfi({})", format_path(&self.path))
+        }
     }
 }
 
@@ -283,7 +288,7 @@ fn offset_kind_rank(off: &CfiOffset) -> u8 {
 
 impl std::fmt::Display for Cfi {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "epubcfi({})", format_path(&self.path))
+        f.write_str(&self.to_cfi_string())
     }
 }
 
@@ -367,6 +372,46 @@ fn parse_single_path(s: &str) -> Result<CfiPath, String> {
             if let Ok(off) = off_num.parse::<usize>() {
                 offset = Some(CfiOffset::Character(off));
             }
+        } else if ch == '~' {
+            chars.next();
+            let mut num = String::new();
+            while let Some(&c) = chars.peek() {
+                if c.is_ascii_digit() || c == '.' {
+                    num.push(c);
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            if let Ok(secs) = num.parse::<f64>() {
+                offset = Some(CfiOffset::Temporal(secs));
+            }
+        } else if ch == '@' {
+            chars.next();
+            let mut x_str = String::new();
+            while let Some(&c) = chars.peek() {
+                if c.is_ascii_digit() || c == '.' {
+                    x_str.push(c);
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            if chars.peek() == Some(&':') {
+                chars.next();
+            }
+            let mut y_str = String::new();
+            while let Some(&c) = chars.peek() {
+                if c.is_ascii_digit() || c == '.' {
+                    y_str.push(c);
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            if let (Ok(x), Ok(y)) = (x_str.parse::<f64>(), y_str.parse::<f64>()) {
+                offset = Some(CfiOffset::Spatial(x, y));
+            }
         } else {
             chars.next();
         }
@@ -424,8 +469,17 @@ fn format_path(path: &CfiPath) -> String {
             out.push('!');
         }
     }
-    if let Some(CfiOffset::Character(off)) = path.offset {
-        let _ = write!(out, ":{off}");
+    match path.offset {
+        Some(CfiOffset::Character(off)) => {
+            let _ = write!(out, ":{off}");
+        }
+        Some(CfiOffset::Temporal(t)) => {
+            let _ = write!(out, "~{t}");
+        }
+        Some(CfiOffset::Spatial(x, y)) => {
+            let _ = write!(out, "@{x}:{y}");
+        }
+        None => {}
     }
     out
 }

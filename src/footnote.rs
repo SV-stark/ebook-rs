@@ -18,7 +18,7 @@ pub fn parse_footnotes_from_html(html: &str) -> Vec<Footnote> {
     let mut search_idx = 0;
 
     // 1. Scan for footnote reference links (<a href="#..." epub:type="noteref"> or class="footnote">)
-    while let Some(a_idx) = find_ignore_case(&html[search_idx..], "<a ") {
+    while let Some(a_idx) = find_anchor_open(&html[search_idx..]) {
         let abs_a = search_idx + a_idx;
         if let Some(close_idx) = html[abs_a..].find('>') {
             let tag = &html[abs_a..=abs_a + close_idx];
@@ -97,6 +97,21 @@ pub fn parse_footnotes_from_html(html: &str) -> Vec<Footnote> {
     list
 }
 
+fn find_anchor_open(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i + 2 < bytes.len() {
+        if bytes[i] == b'<'
+            && (bytes[i + 1] == b'a' || bytes[i + 1] == b'A')
+            && bytes[i + 2].is_ascii_whitespace()
+        {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
 /// Helper to extract footnote target HTML and plain text by element ID.
 fn find_ignore_case(s: &str, pat: &str) -> Option<usize> {
     if pat.is_empty() || s.len() < pat.len() {
@@ -111,7 +126,7 @@ fn find_ignore_case(s: &str, pat: &str) -> Option<usize> {
     None
 }
 
-fn extract_footnote_target(html: &str, target_id: &str) -> Option<(String, String)> {
+pub fn extract_footnote_target(html: &str, target_id: &str) -> Option<(String, String)> {
     let pattern1 = format!("id=\"{}\"", target_id);
     let pattern2 = format!("id='{}'", target_id);
 

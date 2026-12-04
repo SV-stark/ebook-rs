@@ -30,6 +30,8 @@ pub struct WebpubMetadata {
     pub language: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub modified: Option<String>,
     #[serde(rename = "readingProgression")]
     pub reading_progression: String,
 }
@@ -64,6 +66,7 @@ impl Book {
             publisher: self.metadata().publishers.first().cloned(),
             language: self.metadata().languages.clone(),
             description: self.metadata().description.clone(),
+            modified: self.metadata().modified_date.clone(),
             reading_progression: reading_progression.to_string(),
         };
 
@@ -82,6 +85,7 @@ impl Book {
         let reading_order = self
             .spine()
             .iter()
+            .filter(|item| item.linear)
             .enumerate()
             .map(|(idx, item)| {
                 spine_hrefs.insert(item.href.as_str());
@@ -89,6 +93,11 @@ impl Book {
                 let title = toc_titles
                     .get(item.href.as_str())
                     .or_else(|| toc_titles.get(base_href))
+                    .or_else(|| {
+                        self.manifest()
+                            .get(&item.idref)
+                            .and_then(|m| toc_titles.get(m.href.as_str()))
+                    })
                     .cloned()
                     .unwrap_or_else(|| format!("Section {}", idx + 1));
                 WebpubLink {
@@ -110,12 +119,13 @@ impl Book {
         let mut resources: Vec<WebpubLink> = self
             .manifest()
             .values()
-            .filter(|item| !spine_hrefs.contains(item.href.as_str()))
+            .filter(|item| !spine_hrefs.contains(item.full_path.as_str()))
             .map(|item| {
-                let is_cover =
-                    cover_id == Some(item.id.as_str()) || cover_href == Some(item.href.as_str());
+                let is_cover = cover_id == Some(item.id.as_str())
+                    || cover_href == Some(item.full_path.as_str())
+                    || cover_href == Some(item.href.as_str());
                 WebpubLink {
-                    href: item.href.clone(),
+                    href: item.full_path.clone(),
                     type_: if item.media_type.is_empty() {
                         "application/octet-stream".to_string()
                     } else {

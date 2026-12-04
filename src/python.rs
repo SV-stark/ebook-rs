@@ -66,11 +66,13 @@ impl PyBook {
     ///
     /// Supports EPUB 2/3, KFX, MOBI, AZW3, FB2, LIT, CBZ, PDF, ODT, TXT, MD.
     #[staticmethod]
-    pub fn open(py: Python<'_>, path: &str) -> PyResult<Self> {
-        let p = path.to_string();
-        py.detach(|| Book::from_file(&p))
+    pub fn open(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Self> {
+        py.detach(|| Book::from_file(&path))
             .map(|book| PyBook { inner: book })
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+            .map_err(|e| match e {
+                crate::EbookError::Io(msg) => pyo3::exceptions::PyOSError::new_err(msg),
+                other => PyValueError::new_err(other.to_string()),
+            })
     }
 
     /// Load an eBook from an in-memory byte slice.
@@ -111,31 +113,42 @@ impl PyBook {
         self.inner.sections.len()
     }
 
+    /// Retrieve cover image bytes and MIME type, if present.
+    pub fn cover_image(&self, py: Python<'_>) -> Option<(Vec<u8>, String)> {
+        py.detach(|| self.inner.cover_image().map(|(b, m)| (b, m.to_string())))
+    }
+
+    /// Retrieve raw resource bytes and MIME type by archive path.
+    pub fn get_resource_bytes(&self, py: Python<'_>, path: &str) -> PyResult<(Vec<u8>, String)> {
+        let p = path.to_string();
+        py.detach(|| self.inner.get_resource_bytes(&p))
+            .map(|(b, m)| (b, m.to_string()))
+            .map_err(|e| PyKeyError::new_err(e.to_string()))
+    }
+
     /// Retrieve processed Section object by 0-based spine index.
-    pub fn get_section(&mut self, index: usize) -> PyResult<PySection> {
-        self.inner
-            .get_section(index)
+    pub fn get_section(&self, py: Python<'_>, index: usize) -> PyResult<PySection> {
+        py.detach(|| self.inner.get_section(index))
             .map(|section| PySection { inner: section })
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     /// Retrieve rendered HTML section content by 0-based spine index.
-    pub fn get_section_html(&mut self, index: usize) -> PyResult<String> {
-        self.inner
-            .get_section(index)
+    pub fn get_section_html(&self, py: Python<'_>, index: usize) -> PyResult<String> {
+        py.detach(|| self.inner.get_section(index))
             .map(|section| section.processed_html)
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     /// Retrieve Section by manifest href path.
-    pub fn get_section_by_href(&mut self, href: &str) -> PyResult<PySection> {
+    pub fn get_section_by_href(&self, py: Python<'_>, href: &str) -> PyResult<PySection> {
         let index = self
             .inner
             .sections
             .iter()
             .position(|s| s.href == href || s.full_path == href)
             .ok_or_else(|| PyKeyError::new_err(format!("Section href not found: {}", href)))?;
-        self.get_section(index)
+        self.get_section(py, index)
     }
 
     /// Generate AI / RAG document chunks with CFI citation anchors as JSON.

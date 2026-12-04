@@ -1,6 +1,6 @@
-# 📚 `ebook-rs` Complete API Reference & Parity Guide (v0.20.0)
+# 📚 `ebook-rs` Complete API Reference & Parity Guide (v0.20.1)
 
-This document summarizes `ebook-rs` (**v0.20.0**) APIs across **Drop-in `epub.js` Replacements** and **`ebook-rs` Native Extensions** (see root [`API.md`](https://github.com/SV-stark/ebook-rs/blob/main/API.md) for all 48 sections).
+This document summarizes `ebook-rs` (**v0.20.1**) APIs across **Drop-in `epub.js` Replacements** and **`ebook-rs` Native Extensions** (see root [`API.md`](https://github.com/SV-stark/ebook-rs/blob/main/API.md) for all 48 sections).
 
 ---
 
@@ -8,7 +8,7 @@ This document summarizes `ebook-rs` (**v0.20.0**) APIs across **Drop-in `epub.js
 
 | `epub.js` Feature / API | 🚀 `ebook-rs` Equivalent API | Description |
 |---|---|---|
-| `ePub(url)` / `ePub(buffer)` | `Book::from_file(path)` / `Book::from_bytes(bytes)` / `Book::from_mmap(path)` | Auto-detects and loads 30 formats into a unified `Book`. |
+| `ePub(url)` / `ePub(buffer)` | `Book::from_file(path)` / `Book::from_file_lazy(path)` / `Book::from_file_with_passphrase(path, pp)` / `Book::from_bytes(bytes)` / `Book::from_mmap(path)` | Auto-detects and loads 30 formats into a unified `Book` (with lazy hydration and LCP passphrase validation). |
 | `book.loaded.metadata` | `book.metadata()` | Returns `&Metadata` (`title`, `creators`, `publishers`, `languages`, `direction`, `accessibility`, etc.). |
 | `book.loaded.spine` | `book.spine()` | Returns `&[SpineItem]` ordered chapter items. |
 | `book.loaded.navigation.toc` | `book.toc()` | Returns `&[NavPoint]` hierarchical Table of Contents. |
@@ -20,7 +20,7 @@ This document summarizes `ebook-rs` (**v0.20.0**) APIs across **Drop-in `epub.js
 | `rendition.display(cfi)` | `book.get_section(idx)` / `book.get_section_by_href(href)` / `book.resolve_cfi(cfi, &html)` | Retrieves rendered section HTML (by index, href, or CFI), offset, and DOM CSS selector. |
 | `book.coverUrl()` | `book.cover_image()` | Returns `Option<(Vec<u8>, &'static str)>` cover image bytes and MIME type. |
 | `book.archive.getBlob(url)` | `book.get_resource_bytes(path)` | Returns `(Vec<u8>, &'static str)` raw resource bytes and MIME type. |
-| `rendition.annotations.add()` | `book.annotations_mut().create_highlight(...)` / `create_bookmark(...)` / `to_w3c_json()` / `to_w3c_json_with_source(iri)` | Creates, updates, and exports W3C JSON-LD annotations (with ISO-8601 UTC timestamps and optional `SpecificResource` `source`). |
+| `rendition.annotations.add()` | `book.annotations_mut().create_highlight(...)` / `create_bookmark(...)` / `update(...)` / `to_w3c_json()` / `to_w3c_json_with_source(iri)` | Creates, updates, and exports W3C JSON-LD annotations (with `TextQuoteSelector`, ISO-8601 UTC timestamps, and optional `SpecificResource` `source`). |
 
 ---
 
@@ -30,7 +30,7 @@ This document summarizes `ebook-rs` (**v0.20.0**) APIs across **Drop-in `epub.js
 Export any loaded `Book` to 28+ pure-Rust output formats (29 identifiers in `Book::supported_output_formats()`) without external tools:
 
 ```rust
-use ebook_rs::Book;
+use ebook_rs::{Book, ConversionOptions};
 
 let book = Book::from_file("alice.epub")?;
 
@@ -39,6 +39,13 @@ for fmt in Book::supported_output_formats() {
     let bytes = book.export_format_bytes(fmt)?;
     println!("{fmt}: {} bytes", bytes.len());
 }
+
+// Or customize conversion with ConversionOptions (metadata, cover, CSS, PDF layout, EPUB optimization)
+let opts = ConversionOptions::new()
+    .with_title("Alice's Adventures")
+    .with_pdf_page_size(595.0, 842.0)
+    .with_optimize_epub(true);
+let custom_pdf = book.export_format_bytes_with_options("pdf", &opts)?;
 
 // Or call typed exporters directly
 let kfx  = book.export_kfx_bytes()?;
@@ -55,6 +62,7 @@ Python (`PyO3`) and `UniBook` (UniFFI) bindings also expose `export_format_bytes
 ```rust
 let matches = book.search("Wonderland");
 let limited = book.search_limited("Wonderland", Some(25));
+let exact = book.search_with_options("Wonderland", true, Some(25));
 let regex_matches = book.search_regex(r"Chapter\s+\d+")?;
 let limited_regex = book.search_regex_limited(r"Chapter\s+\d+", Some(25))?;
 let readium_search_json = book.to_readium_search_json(&matches, "Wonderland")?;
@@ -80,7 +88,7 @@ book.register_before_display_hook(|html, _href| {
 book.invalidate_render_cache();
 
 let inlined = inline_stylesheet_rules(&section.raw_html);
-let footnotes = section.extract_footnotes();
+let footnotes = book.footnotes_for_section(0); // Resolves both same-section and cross-file endnotes
 let tts_tokens = section.tokenize_tts_words();
 let tts_html = section.to_tts_annotated_html();
 
@@ -97,7 +105,7 @@ Section HTML utilities in `ebook_rs::section`: `extract_plain_text`, `sanitize_h
 ### 6. Optimization, Caching, Overlays & Cross-Language Bindings
 - **Lossless EPUB 3 Optimizer**: `EpubOptimizer::optimize(&mut book, &EpubOptimizerOptions::default())` and `book.export_optimized_epub3_bytes(&options)`.
 - **Pure-Rust State Cache**: `book.export_cache()` / `Book::from_cache(&bytes)` (`flate2`/`zlib-rs`; legacy `export_zstd_cache` / `from_zstd_cache` are deprecated under the opt-in `zstd` feature).
-- **EPUB 3 Media Overlays & LCP DRM**: `book.media_overlays()`, `MediaOverlayPackage`, `LcpLicense` (including `encryption.content_key`), `LcpDecryptor`, and `Book::from_bytes_with_passphrase`.
-- **Lazy Hydration & Async I/O**: `book.get_section_raw(idx)`, `book.load_section_lazy(idx)`, `book.hydrate_all_sections()`, `book.get_all_sections_hydrated()`, and `ebook_rs::book::async_api::{from_file_async, from_bytes_async, load_section_lazy_async}`.
+- **EPUB 3 Media Overlays & LCP DRM**: `book.media_overlays()`, `book.media_overlay_for_section(idx)`, `MediaOverlayPackage`, `LcpLicense` (`validate_passphrase`, `encryption.content_key`), `LcpEncryptionMap`, `LcpDecryptor::decrypt_resource`, and `Book::from_file_with_passphrase` / `Book::from_bytes_with_passphrase`.
+- **Lazy Hydration & Async I/O**: `Book::from_file_lazy(path)`, `book.get_section_raw(idx)`, `book.load_section_lazy(idx)`, `book.hydrate_all_sections()`, `book.get_all_sections_hydrated()`, and `ebook_rs::book::async_api::{from_file_async, from_bytes_async, load_section_lazy_async}`.
 - **WebPub, OPDS Feeds & Sample Builder**: `book.to_webpub_manifest()` (recursive `toc`, non-spine `resources`, `identifier`/`description`), `OpdsFeed::parse_atom_xml`, `OpdsFeed::parse_json` (`modified`, `images`, `navigation`, `groups`), and `sample_builder::generate_sample_epub()`.
-- **Cross-Language Bindings**: `UniBook` (Mozilla UniFFI), `PyBook` (`python` feature), `WasmBook` (`wasm` feature), and C FFI (`ebook_rs::ffi`), all exposing Readium locator, `Locations`, reverse-seek, and `BookProgress` JSON helpers.
+- **Cross-Language Bindings**: `UniBook` (Mozilla UniFFI), `PyBook` (`python` feature), `WasmBook` (`wasm` feature), and C FFI (`ebook_rs::ffi`), exposing `cover_image`, `get_resource_bytes`, Readium locator, `Locations`, reverse-seek, and `BookProgress` JSON helpers (plus `ebook_rs_last_error` in C FFI).

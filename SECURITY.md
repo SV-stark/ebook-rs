@@ -6,8 +6,8 @@ Security fixes are applied to the latest released version of `ebook-rs`.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.16.x  | Yes       |
-| < 0.16  | No        |
+| 0.20.x  | Yes       |
+| < 0.20  | No        |
 
 ## Reporting a Vulnerability
 

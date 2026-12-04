@@ -95,11 +95,30 @@ impl UniBook {
             .ok_or_else(|| format!("Section index {} out of bounds", index))
     }
 
-    /// Search across all book sections for query matches with Readium CFIs.
+    /// Retrieve cover image bytes, if present.
+    pub fn cover_image(&self) -> Option<Vec<u8>> {
+        let book = self.inner.read();
+        book.cover_image().map(|(bytes, _)| bytes)
+    }
+
+    /// Retrieve raw resource bytes by archive path (applying LCP decryption and font de-obfuscation).
+    #[allow(clippy::needless_pass_by_value)] // UniFFI scaffolding requires owned String
+    pub fn get_resource_bytes(&self, path: String) -> Result<Vec<u8>, String> {
+        let book = self.inner.read();
+        book.get_resource_bytes(&path)
+            .map(|(bytes, _)| bytes)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Search across all book sections for query matches with Readium CFIs (bounded by `DEFAULT_MAX_RESULTS`).
     #[allow(clippy::needless_pass_by_value)] // UniFFI scaffolding requires owned String
     pub fn search(&self, query: String, case_sensitive: bool) -> Vec<UniSearchResult> {
         let book = self.inner.read();
-        let results = crate::search::SearchEngine::search(&book.sections, &query, case_sensitive);
+        let results = book.search_with_options(
+            &query,
+            case_sensitive,
+            Some(crate::search::DEFAULT_MAX_RESULTS),
+        );
         results
             .into_iter()
             .map(|r| {

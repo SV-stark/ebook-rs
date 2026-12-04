@@ -112,22 +112,58 @@ impl CbzBook {
             });
         }
 
+        let mut cbz_title = title_fallback.to_string();
+        let mut cbz_creators = Vec::new();
+        let mut cbz_desc = Some("Comic Book Archive".to_string());
+        let mut cbz_series: Option<String> = None;
+        let mut cbz_dir = PageProgressionDirection::Ltr;
+        let comic_info_path = archive.list_files().into_iter().find(|p| {
+            p.eq_ignore_ascii_case("ComicInfo.xml")
+                || p.to_ascii_lowercase().ends_with("/comicinfo.xml")
+        });
+        if let Some(ci_path) = comic_info_path
+            && let Ok(ci_xml) = archive.read_string(&ci_path)
+            && let Ok(doc) = crate::dom::parse_xml_document(&ci_xml)
+        {
+            for node in doc.descendants().filter(|n| n.is_element()) {
+                let txt = node.text().unwrap_or("").trim();
+                if txt.is_empty() {
+                    continue;
+                }
+                match node.tag_name().name() {
+                    "Title" => cbz_title = txt.to_string(),
+                    "Series" => cbz_series = Some(txt.to_string()),
+                    "Writer" => cbz_creators.push(txt.to_string()),
+                    "Summary" => cbz_desc = Some(txt.to_string()),
+                    "Manga"
+                        if txt.eq_ignore_ascii_case("Yes")
+                            || txt.eq_ignore_ascii_case("YesAndRightToLeft") =>
+                    {
+                        cbz_dir = PageProgressionDirection::Rtl;
+                    }
+                    _ => {}
+                }
+            }
+        }
+
         let metadata = Metadata {
-            title: title_fallback.to_string(),
-            creators: Vec::new(),
+            title: cbz_title,
+            creators: cbz_creators,
             publishers: Vec::new(),
             languages: vec!["en".to_string()],
             rights: None,
-            description: Some("Comic Book Archive".to_string()),
+            description: cbz_desc,
             identifier: None,
             pub_date: None,
             modified_date: None,
             subjects: vec!["Comics".to_string()],
             cover_id: None,
             cover_href: None,
-            direction: PageProgressionDirection::Ltr,
+            direction: cbz_dir,
             meta_properties: AHashMap::new(),
             accessibility: Default::default(),
+            series: cbz_series,
+            ..Default::default()
         };
 
         let opf = OpfPackage {
@@ -156,6 +192,7 @@ impl CbzBook {
             font_deobfuscator: FontDeobfuscator::parse_encryption_xml(""),
             lcp_passphrase: None,
             lcp_license: None,
+            lcp_encryption: Default::default(),
             media_overlays: AHashMap::new(),
             render_cache: Default::default(),
             hydrated_cache: Default::default(),

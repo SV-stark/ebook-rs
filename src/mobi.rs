@@ -160,6 +160,10 @@ impl MobiBook {
         let mut text_encoding: u32 = 0;
         let mut extra_flags: u32 = 0;
         let mut fdst_rec_index: Option<usize> = None;
+        let mut description: Option<String> = None;
+        let mut identifier: Option<String> = None;
+        let mut subjects: Vec<String> = Vec::new();
+        let mut cover_offset: Option<u32> = None;
 
         if rec0.len() >= 40 && &rec0[16..20] == b"MOBI" {
             let header_len = u32::from_be_bytes([rec0[20], rec0[21], rec0[22], rec0[23]]) as usize;
@@ -226,6 +230,29 @@ impl MobiBook {
                                     }
                                 }
                                 101 => publisher = Some(val_str),
+                                103 => {
+                                    if !val_str.is_empty() {
+                                        description = Some(val_str);
+                                    }
+                                }
+                                104 => {
+                                    if !val_str.is_empty() {
+                                        identifier = Some(val_str);
+                                    }
+                                }
+                                105 => {
+                                    if !val_str.is_empty() {
+                                        subjects.push(val_str);
+                                    }
+                                }
+                                201 if val_bytes.len() >= 4 => {
+                                    cover_offset = Some(u32::from_be_bytes([
+                                        val_bytes[0],
+                                        val_bytes[1],
+                                        val_bytes[2],
+                                        val_bytes[3],
+                                    ]));
+                                }
                                 524 => {
                                     // Tag 524 = locale/language (BCP-47), always preferred
                                     if !val_str.is_empty() {
@@ -411,9 +438,11 @@ impl MobiBook {
                 properties: Vec::new(),
             });
 
+            let heading_label = extract_first_heading(&raw_sec_html)
+                .unwrap_or_else(|| format!("Section {}", idx + 1));
             toc.push(NavPoint {
                 id: format!("toc_{}", idx),
-                label: format!("Section {}", idx + 1),
+                label: heading_label,
                 href: href.clone(),
                 full_path: href,
                 subitems: Vec::new(),
@@ -431,22 +460,31 @@ impl MobiBook {
             PageProgressionDirection::Ltr
         };
 
+        let cover_href = cover_offset.and_then(|off| {
+            let rec_idx1 = off as usize + 1;
+            ["jpg", "png", "gif"]
+                .iter()
+                .map(|ext| format!("images/img_{rec_idx1:05}.{ext}"))
+                .find(|p| archive.contains(p))
+        });
+
         let metadata = Metadata {
             title,
             creators: vec![author],
             publishers: publisher.map(|p| vec![p]).unwrap_or_default(),
             languages: vec![language],
             rights: None,
-            description: None,
-            identifier: None,
+            description,
+            identifier,
             pub_date: None,
             modified_date: None,
-            subjects: Vec::new(),
+            subjects,
             cover_id: None,
-            cover_href: None,
+            cover_href,
             direction,
             meta_properties: AHashMap::new(),
             accessibility: Default::default(),
+            ..Default::default()
         };
 
         let opf = OpfPackage {
@@ -475,6 +513,7 @@ impl MobiBook {
             font_deobfuscator: FontDeobfuscator::parse_encryption_xml(""),
             lcp_passphrase: None,
             lcp_license: None,
+            lcp_encryption: Default::default(),
             media_overlays: AHashMap::new(),
             render_cache: Default::default(),
             hydrated_cache: Default::default(),
@@ -814,6 +853,25 @@ fn trailing_data_size(data: &[u8], extra_flags: u32) -> usize {
         num = num.saturating_add(overlap).min(data.len());
     }
     num
+}
+
+fn extract_first_heading(html: &str) -> Option<String> {
+    let low = html.to_ascii_lowercase();
+    for tag in ["<h1", "<h2", "<h3"] {
+        if let Some(start) = low.find(tag)
+            && let Some(gt) = html[start..].find('>')
+        {
+            let close_tag = format!("</{}", &tag[1..]);
+            if let Some(end) = low[start + gt + 1..].find(&close_tag) {
+                let inner = extract_plain_text(&html[start + gt + 1..start + gt + 1 + end]);
+                let trimmed = inner.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

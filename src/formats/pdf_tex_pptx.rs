@@ -25,6 +25,18 @@ use zip::{CompressionMethod, ZipWriter};
 /// Uses standard PDF Type1 Helvetica / Helvetica-Bold fonts with word-wrapping, chapter headings,
 /// page numbers, and PDF Info metadata (`/Title`, `/Author`, `/Creator`).
 pub fn export_pdf_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
+    export_pdf_bytes_with_options(book, &crate::book::ConversionOptions::default())
+}
+
+/// Export any `Book` to a paginated pure-Rust PDF 1.4 document with custom [`crate::book::ConversionOptions`].
+pub fn export_pdf_bytes_with_options(
+    book: &Book,
+    options: &crate::book::ConversionOptions,
+) -> Result<Vec<u8>, EbookError> {
+    use flate2::Compression;
+    use flate2::write::ZlibEncoder;
+    use std::io::Write as _;
+
     let meta = book.metadata();
     let title = if meta.title.trim().is_empty() {
         "Untitled"
@@ -38,20 +50,46 @@ pub fn export_pdf_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
         .filter(|s| !s.is_empty())
         .unwrap_or("Unknown Author");
 
-    // Extract styled lines: (is_heading, text)
-    let mut blocks: Vec<(bool, String)> = Vec::new();
-    blocks.push((true, title.to_string()));
+    enum PdfBlock {
+        Heading(String),
+        Paragraph(String),
+        Image { data: Vec<u8>, w: u32, h: u32 },
+        PageBreak,
+    }
+
+    let mut blocks: Vec<PdfBlock> = Vec::new();
+    blocks.push(PdfBlock::Heading(title.to_string()));
     if author != "Unknown Author" {
-        blocks.push((false, format!("By {author}")));
+        blocks.push(PdfBlock::Paragraph(format!("By {author}")));
+    }
+    if let Some((cov_bytes, _)) = book.cover_image()
+        && let Some((w, h)) = parse_jpeg_dimensions(&cov_bytes)
+    {
+        blocks.push(PdfBlock::Image {
+            data: cov_bytes,
+            w,
+            h,
+        });
     }
 
     for idx in 0..book.spine().len() {
         let Ok(sec) = book.get_section(idx) else {
             continue;
         };
+        if idx > 0 {
+            blocks.push(PdfBlock::PageBreak);
+        }
         if !sec.raw_html.trim().is_empty() {
             let dom = EbookDomTree::parse(&sec.raw_html);
-            extract_pdf_blocks(&dom.root_nodes, &mut blocks);
+            let mut raw_blocks = Vec::new();
+            extract_pdf_blocks(&dom.root_nodes, &mut raw_blocks);
+            for (is_h, txt) in raw_blocks {
+                if is_h {
+                    blocks.push(PdfBlock::Heading(txt));
+                } else {
+                    blocks.push(PdfBlock::Paragraph(txt));
+                }
+            }
         } else if !sec.plain_text.trim().is_empty() {
             for para in sec
                 .plain_text
@@ -59,63 +97,130 @@ pub fn export_pdf_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
                 .map(str::trim)
                 .filter(|p| !p.is_empty())
             {
-                blocks.push((false, para.to_string()));
+                blocks.push(PdfBlock::Paragraph(para.to_string()));
             }
         }
     }
 
-    // Paginate onto US Letter (612 x 792 pt), 54pt margins
-    const PAGE_W: f32 = 612.0;
-    const PAGE_H: f32 = 792.0;
-    const MARGIN_X: f32 = 54.0;
-    const TOP_Y: f32 = 738.0;
-    const BOTTOM_Y: f32 = 64.0;
+    let page_w = options.pdf_page_width.max(200.0);
+    let page_h = options.pdf_page_height.max(200.0);
+    let margin_x = options.pdf_margin.clamp(12.0, page_w * 0.35);
+    let top_y = page_h - margin_x;
+    let bottom_y = (margin_x + 10.0).min(page_h * 0.4);
+    let body_font_size = options.pdf_font_size.clamp(6.0, 28.0);
+    let head_font_size = (body_font_size * 1.36).max(12.0);
+    let body_line_h = body_font_size * 1.4;
+    let head_line_h = head_font_size * 1.4;
+    let usable_w = (page_w - 2.0 * margin_x).max(60.0);
+    let body_max_chars = ((usable_w / (body_font_size * 0.52)) as usize).max(20);
+    let head_max_chars = ((usable_w / (head_font_size * 0.55)) as usize).max(14);
 
-    let mut pages_streams: Vec<String> = Vec::new();
+    struct PdfPage {
+        stream: String,
+        images: Vec<(String, usize)>, // (resource_name, image_index)
+    }
+
+    let mut images: Vec<(Vec<u8>, u32, u32)> = Vec::new();
+    let mut pages: Vec<PdfPage> = Vec::new();
     let mut cur_stream = String::new();
-    let mut y = TOP_Y;
+    let mut cur_images: Vec<(String, usize)> = Vec::new();
+    let mut outlines: Vec<(String, usize)> = Vec::new(); // (title, 0-based page_idx)
+    let mut y = top_y;
 
-    let flush_page = |pages: &mut Vec<String>, stream: &mut String| {
-        if !stream.is_empty() {
-            let page_num = pages.len() + 1;
-            stream.push_str(&format!(
-                "BT /F1 9 Tf {:.1} 32 Td ({}) Tj ET\n",
-                PAGE_W / 2.0 - 12.0,
-                page_num
-            ));
-            pages.push(std::mem::take(stream));
-        }
-    };
-
-    for (is_heading, text) in blocks {
-        let font = if is_heading { "/F2" } else { "/F1" };
-        let font_size: f32 = if is_heading { 15.0 } else { 11.0 };
-        let line_h: f32 = if is_heading { 21.0 } else { 15.5 };
-        let max_chars = if is_heading { 58 } else { 82 };
-
-        if is_heading && y < TOP_Y - 10.0 {
-            y -= 8.0;
-        }
-        let wrapped = wrap_text_lines(&text, max_chars);
-        for line in wrapped {
-            if y - line_h < BOTTOM_Y {
-                flush_page(&mut pages_streams, &mut cur_stream);
-                y = TOP_Y;
+    let flush_page =
+        |pages_vec: &mut Vec<PdfPage>, stream: &mut String, imgs: &mut Vec<(String, usize)>| {
+            if !stream.is_empty() {
+                let page_num = pages_vec.len() + 1;
+                stream.push_str(&format!(
+                    "BT /F1 9 Tf {:.1} {:.1} Td ({}) Tj ET\n",
+                    page_w / 2.0 - 12.0,
+                    (margin_x * 0.5).max(18.0),
+                    page_num
+                ));
+                pages_vec.push(PdfPage {
+                    stream: std::mem::take(stream),
+                    images: std::mem::take(imgs),
+                });
             }
-            let escaped = pdf_escape_winansi(&line);
-            cur_stream.push_str(&format!(
-                "BT {font} {font_size:.1} Tf {MARGIN_X:.1} {y:.1} Td ({escaped}) Tj ET\n"
-            ));
-            y -= line_h;
+        };
+
+    for block in blocks {
+        match block {
+            PdfBlock::PageBreak => {
+                flush_page(&mut pages, &mut cur_stream, &mut cur_images);
+                y = top_y;
+            }
+            PdfBlock::Image { data, w, h } => {
+                let max_h = (top_y - bottom_y).max(80.0);
+                let scale = (usable_w / w.max(1) as f32)
+                    .min(max_h / h.max(1) as f32)
+                    .min(1.0);
+                let draw_w = (w as f32) * scale;
+                let draw_h = (h as f32) * scale;
+                if y - draw_h < bottom_y {
+                    flush_page(&mut pages, &mut cur_stream, &mut cur_images);
+                    y = top_y;
+                }
+                let img_idx = images.len();
+                images.push((data, w, h));
+                let res_name = format!("Im{}", img_idx + 1);
+                let x_off = margin_x + ((usable_w - draw_w) * 0.5).max(0.0);
+                let y_bot = y - draw_h;
+                cur_stream.push_str(&format!(
+                    "q {draw_w:.1} 0 0 {draw_h:.1} {x_off:.1} {y_bot:.1} cm /{res_name} Do Q\n"
+                ));
+                cur_images.push((res_name, img_idx));
+                y = y_bot - 10.0;
+            }
+            PdfBlock::Heading(text) => {
+                if y < top_y - 10.0 {
+                    y -= 8.0;
+                }
+                let wrapped = wrap_text_lines(&text, head_max_chars);
+                let mut recorded_outline = false;
+                for line in wrapped {
+                    if y - head_line_h < bottom_y {
+                        flush_page(&mut pages, &mut cur_stream, &mut cur_images);
+                        y = top_y;
+                    }
+                    if !recorded_outline {
+                        outlines.push((text.clone(), pages.len()));
+                        recorded_outline = true;
+                    }
+                    let escaped = pdf_escape_winansi(&line);
+                    cur_stream.push_str(&format!(
+                        "BT /F2 {head_font_size:.1} Tf {margin_x:.1} {y:.1} Td ({escaped}) Tj ET\n"
+                    ));
+                    y -= head_line_h;
+                }
+                y -= 6.0;
+            }
+            PdfBlock::Paragraph(text) => {
+                let wrapped = wrap_text_lines(&text, body_max_chars);
+                for line in wrapped {
+                    if y - body_line_h < bottom_y {
+                        flush_page(&mut pages, &mut cur_stream, &mut cur_images);
+                        y = top_y;
+                    }
+                    let escaped = pdf_escape_winansi(&line);
+                    cur_stream.push_str(&format!(
+                        "BT /F1 {body_font_size:.1} Tf {margin_x:.1} {y:.1} Td ({escaped}) Tj ET\n"
+                    ));
+                    y -= body_line_h;
+                }
+                y -= 5.0;
+            }
         }
-        y -= if is_heading { 6.0 } else { 5.0 };
     }
-    flush_page(&mut pages_streams, &mut cur_stream);
-    if pages_streams.is_empty() {
-        pages_streams.push(format!(
-            "BT /F2 15.0 Tf {MARGIN_X:.1} {TOP_Y:.1} Td ({}) Tj ET\n",
-            pdf_escape_winansi(title)
-        ));
+    flush_page(&mut pages, &mut cur_stream, &mut cur_images);
+    if pages.is_empty() {
+        pages.push(PdfPage {
+            stream: format!(
+                "BT /F2 {head_font_size:.1} Tf {margin_x:.1} {top_y:.1} Td ({}) Tj ET\n",
+                pdf_escape_winansi(title)
+            ),
+            images: Vec::new(),
+        });
     }
 
     // Object numbering:
@@ -124,13 +229,29 @@ pub fn export_pdf_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     // 3: Font F1 (Helvetica)
     // 4: Font F2 (Helvetica-Bold)
     // 5: Info
-    // For each page i (0..N):
-    //   page_obj = 6 + 2*i
-    //   content_obj = 7 + 2*i
-    let num_pages = pages_streams.len();
-    let total_objs = 5 + num_pages * 2;
+    // 6..(6 + 2*num_pages): page_obj, content_obj
+    // next num_images: Image XObjects
+    // optional Outlines root + outline items
+    let num_pages = pages.len();
+    let num_images = images.len();
+    let img_base_id = 6 + num_pages * 2;
+    let has_outlines = !outlines.is_empty();
+    let outline_root_id = img_base_id + num_images;
+    let num_outline_items = if has_outlines {
+        outlines.len().min(64)
+    } else {
+        0
+    };
+    let total_objs = 5
+        + num_pages * 2
+        + num_images
+        + if has_outlines {
+            1 + num_outline_items
+        } else {
+            0
+        };
     let mut offsets: Vec<usize> = vec![0; total_objs + 1];
-    let mut pdf = Vec::with_capacity(pages_streams.iter().map(String::len).sum::<usize>() + 4096);
+    let mut pdf = Vec::with_capacity(4096 + num_pages * 512);
     pdf.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
 
     let mut write_obj = |id: usize, body: &[u8]| {
@@ -140,7 +261,14 @@ pub fn export_pdf_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
         pdf.extend_from_slice(b"\nendobj\n");
     };
 
-    write_obj(1, b"<< /Type /Catalog /Pages 2 0 R >>");
+    if has_outlines {
+        write_obj(
+            1,
+            format!("<< /Type /Catalog /Pages 2 0 R /Outlines {outline_root_id} 0 R >>").as_bytes(),
+        );
+    } else {
+        write_obj(1, b"<< /Type /Catalog /Pages 2 0 R >>");
+    }
 
     let mut kids = String::new();
     for i in 0..num_pages {
@@ -169,23 +297,99 @@ pub fn export_pdf_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
         .as_bytes(),
     );
 
-    for (i, stream) in pages_streams.iter().enumerate() {
+    for (i, page) in pages.iter().enumerate() {
         let p_id = 6 + i * 2;
         let c_id = 7 + i * 2;
+        let xobj_dict = if page.images.is_empty() {
+            String::new()
+        } else {
+            let mut s = String::from(" /XObject <<");
+            for (name, img_idx) in &page.images {
+                s.push_str(&format!(" /{name} {} 0 R", img_base_id + img_idx));
+            }
+            s.push_str(" >>");
+            s
+        };
         write_obj(
             p_id,
             format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_W:.0} {PAGE_H:.0}] \
-/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {c_id} 0 R >>"
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_w:.0} {page_h:.0}] \
+/Resources << /Font << /F1 3 0 R /F2 4 0 R >>{xobj_dict} >> /Contents {c_id} 0 R >>"
             )
             .as_bytes(),
         );
-        let s_bytes = stream.as_bytes();
+        let s_bytes = page.stream.as_bytes();
         let mut c_body = Vec::with_capacity(s_bytes.len() + 64);
-        c_body.extend_from_slice(format!("<< /Length {} >>\nstream\n", s_bytes.len()).as_bytes());
-        c_body.extend_from_slice(s_bytes);
-        c_body.extend_from_slice(b"endstream");
+        if s_bytes.len() > 65536 {
+            let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+            let _ = encoder.write_all(s_bytes);
+            let compressed = encoder.finish().unwrap_or_else(|_| s_bytes.to_vec());
+            c_body.extend_from_slice(
+                format!(
+                    "<< /Length {} /Filter /FlateDecode >>\nstream\n",
+                    compressed.len()
+                )
+                .as_bytes(),
+            );
+            c_body.extend_from_slice(&compressed);
+            c_body.extend_from_slice(b"\nendstream");
+        } else {
+            c_body
+                .extend_from_slice(format!("<< /Length {} >>\nstream\n", s_bytes.len()).as_bytes());
+            c_body.extend_from_slice(s_bytes);
+            c_body.extend_from_slice(b"endstream");
+        }
         write_obj(c_id, &c_body);
+    }
+
+    for (img_idx, (data, w, h)) in images.iter().enumerate() {
+        let obj_id = img_base_id + img_idx;
+        let mut body = Vec::with_capacity(data.len() + 128);
+        body.extend_from_slice(
+            format!(
+                "<< /Type /XObject /Subtype /Image /Width {w} /Height {h} \
+/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
+                data.len()
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(data);
+        body.extend_from_slice(b"\nendstream");
+        write_obj(obj_id, &body);
+    }
+
+    if has_outlines {
+        let first_item_id = outline_root_id + 1;
+        let last_item_id = outline_root_id + num_outline_items;
+        write_obj(
+            outline_root_id,
+            format!(
+                "<< /Type /Outlines /First {first_item_id} 0 R /Last {last_item_id} 0 R /Count {num_outline_items} >>"
+            )
+            .as_bytes(),
+        );
+        for (i, (item_title, page_idx)) in outlines.iter().take(num_outline_items).enumerate() {
+            let id = first_item_id + i;
+            let page_obj = 6 + page_idx.min(&(num_pages - 1)) * 2;
+            let prev = if i > 0 {
+                format!(" /Prev {} 0 R", id - 1)
+            } else {
+                String::new()
+            };
+            let next = if i + 1 < num_outline_items {
+                format!(" /Next {} 0 R", id + 1)
+            } else {
+                String::new()
+            };
+            write_obj(
+                id,
+                format!(
+                    "<< /Title ({}) /Parent {outline_root_id} 0 R{prev}{next} /Dest [{page_obj} 0 R /Fit] >>",
+                    pdf_escape_winansi(item_title)
+                )
+                .as_bytes(),
+            );
+        }
     }
 
     let xref_off = pdf.len();
@@ -203,6 +407,40 @@ pub fn export_pdf_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     );
 
     Ok(pdf)
+}
+
+fn parse_jpeg_dimensions(data: &[u8]) -> Option<(u32, u32)> {
+    if data.len() < 4 || data[0] != 0xFF || data[1] != 0xD8 {
+        return None;
+    }
+    let mut i = 2;
+    while i + 4 < data.len() {
+        if data[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        let marker = data[i + 1];
+        if marker == 0xD9 || marker == 0xDA {
+            break;
+        }
+        if marker == 0x00 || (0xD0..=0xD8).contains(&marker) {
+            i += 2;
+            continue;
+        }
+        let seg_len = u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize;
+        if seg_len < 2 || i + 2 + seg_len > data.len() {
+            break;
+        }
+        if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) && seg_len >= 7 {
+            let h = u16::from_be_bytes([data[i + 5], data[i + 6]]) as u32;
+            let w = u16::from_be_bytes([data[i + 7], data[i + 8]]) as u32;
+            if w > 0 && h > 0 {
+                return Some((w, h));
+            }
+        }
+        i += 2 + seg_len;
+    }
+    None
 }
 
 fn extract_pdf_blocks(nodes: &[DomNode], out: &mut Vec<(bool, String)>) {
@@ -283,9 +521,13 @@ fn pdf_escape_winansi(s: &str) -> String {
             '\u{2013}' | '\u{2014}' => '-',
             '\u{2026}' => '.',
             '\u{00A0}' => ' ',
+            '\u{2022}' => '*',
             c if (c as u32) >= 32 && (c as u32) <= 126 => c,
             c if (c as u32) >= 160 && (c as u32) <= 255 => c,
-            _ => ' ',
+            _ => {
+                out.push_str(transliterate_non_winansi(ch));
+                continue;
+            }
         };
         match mapped {
             '\\' => out.push_str("\\\\"),
@@ -296,6 +538,83 @@ fn pdf_escape_winansi(s: &str) -> String {
         }
     }
     out
+}
+
+fn transliterate_non_winansi(ch: char) -> &'static str {
+    match ch {
+        'А' => "A",
+        'Б' => "B",
+        'В' => "V",
+        'Г' => "G",
+        'Д' => "D",
+        'Е' | 'Ё' => "E",
+        'Ж' => "Zh",
+        'З' => "Z",
+        'И' | 'Й' => "I",
+        'К' => "K",
+        'Л' => "L",
+        'М' => "M",
+        'Н' => "N",
+        'О' => "O",
+        'П' => "P",
+        'Р' => "R",
+        'С' => "S",
+        'Т' => "T",
+        'У' => "U",
+        'Ф' => "F",
+        'Х' => "Kh",
+        'Ц' => "Ts",
+        'Ч' => "Ch",
+        'Ш' => "Sh",
+        'Щ' => "Shch",
+        'Ъ' | 'Ь' => "",
+        'Ы' => "Y",
+        'Э' => "E",
+        'Ю' => "Yu",
+        'Я' => "Ya",
+        'а' => "a",
+        'б' => "b",
+        'в' => "v",
+        'г' => "g",
+        'д' => "d",
+        'е' | 'ё' => "e",
+        'ж' => "zh",
+        'з' => "z",
+        'и' | 'й' => "i",
+        'к' => "k",
+        'л' => "l",
+        'м' => "m",
+        'н' => "n",
+        'о' => "o",
+        'п' => "p",
+        'р' => "r",
+        'с' => "s",
+        'т' => "t",
+        'у' => "u",
+        'ф' => "f",
+        'х' => "kh",
+        'ц' => "ts",
+        'ч' => "ch",
+        'ш' => "sh",
+        'щ' => "shch",
+        'ъ' | 'ь' => "",
+        'ы' => "y",
+        'э' => "e",
+        'ю' => "yu",
+        'я' => "ya",
+        'α' => "a",
+        'β' => "b",
+        'γ' => "g",
+        'δ' => "d",
+        'ε' => "e",
+        'π' => "pi",
+        'σ' => "s",
+        'τ' => "t",
+        'φ' => "ph",
+        'ω' => "w",
+        _ if ch.is_whitespace() => " ",
+        _ => "?",
+    }
 }
 
 // ============================================================================
@@ -834,6 +1153,7 @@ pub fn parse_pptx(archive: &EpubArchive, title_fallback: &str) -> Result<Book, E
         direction: PageProgressionDirection::Ltr,
         meta_properties: AHashMap::new(),
         accessibility: Default::default(),
+        ..Default::default()
     };
     if metadata.title.trim().is_empty() {
         metadata.title = title_fallback.to_string();
@@ -865,6 +1185,7 @@ pub fn parse_pptx(archive: &EpubArchive, title_fallback: &str) -> Result<Book, E
         font_deobfuscator: FontDeobfuscator::parse_encryption_xml(""),
         lcp_passphrase: None,
         lcp_license: None,
+        lcp_encryption: Default::default(),
         media_overlays: AHashMap::new(),
         render_cache: Default::default(),
         hydrated_cache: Default::default(),
@@ -1087,6 +1408,7 @@ fn build_book_from_html(
         direction: PageProgressionDirection::Ltr,
         meta_properties: AHashMap::new(),
         accessibility: Default::default(),
+        ..Default::default()
     };
     let opf = OpfPackage {
         version: "3.0".to_string(),
@@ -1113,6 +1435,7 @@ fn build_book_from_html(
         font_deobfuscator: FontDeobfuscator::parse_encryption_xml(""),
         lcp_passphrase: None,
         lcp_license: None,
+        lcp_encryption: Default::default(),
         media_overlays: AHashMap::new(),
         render_cache: Default::default(),
         hydrated_cache: Default::default(),

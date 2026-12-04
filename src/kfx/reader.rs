@@ -646,6 +646,7 @@ impl KfxBook {
             font_deobfuscator: crate::deobfuscate::FontDeobfuscator::default(),
             lcp_passphrase: None,
             lcp_license: None,
+            lcp_encryption: Default::default(),
             before_display_hooks: Vec::new(),
             media_overlays: AHashMap::new(),
             render_cache: Default::default(),

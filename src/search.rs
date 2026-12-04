@@ -10,6 +10,8 @@ pub struct SearchResult {
     pub snippet: String,
     pub cfi: String,
     pub char_offset: usize,
+    #[serde(default)]
+    pub match_len: usize,
 }
 
 /// Full-text search engine across chapter sections.
@@ -200,6 +202,7 @@ impl SearchEngine {
                     snippet,
                     cfi,
                     char_offset,
+                    match_len: query.chars().count(),
                 });
             }
         } else {
@@ -250,6 +253,7 @@ impl SearchEngine {
                     snippet,
                     cfi,
                     char_offset,
+                    match_len: m.as_str().chars().count(),
                 });
             }
         }
@@ -322,6 +326,7 @@ impl SearchEngine {
                     snippet,
                     cfi,
                     char_offset: char_idx,
+                    match_len: m.as_str().chars().count(),
                 });
 
                 if results.len() >= limit {

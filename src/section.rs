@@ -147,11 +147,26 @@ impl Section {
         let mut token_idx = 0;
         let mut in_tag = false;
         let mut in_quote: Option<u8> = None;
+        let mut skip_depth = 0usize;
         let mut i = 0;
 
         while i < bytes.len() {
             let b = bytes[i];
             if !in_tag && b == b'<' {
+                let rest_low = &bytes[i..];
+                let is_skip_open = rest_low.len() >= 6
+                    && (rest_low[..5].eq_ignore_ascii_case(b"<head")
+                        || rest_low[..6].eq_ignore_ascii_case(b"<style")
+                        || rest_low[..7.min(rest_low.len())].eq_ignore_ascii_case(b"<script"));
+                let is_skip_close = rest_low.len() >= 7
+                    && (rest_low[..6].eq_ignore_ascii_case(b"</head")
+                        || rest_low[..7].eq_ignore_ascii_case(b"</style")
+                        || rest_low[..8.min(rest_low.len())].eq_ignore_ascii_case(b"</script"));
+                if is_skip_open {
+                    skip_depth += 1;
+                } else if is_skip_close && skip_depth > 0 {
+                    skip_depth -= 1;
+                }
                 in_tag = true;
                 in_quote = None;
                 annotated.push('<');
@@ -178,7 +193,7 @@ impl Section {
                 continue;
             }
 
-            if token_idx < tokens.len() {
+            if skip_depth == 0 && token_idx < tokens.len() {
                 let token = &tokens[token_idx];
                 if html[i..].starts_with(&token.word) {
                     let _ = write!(
@@ -189,6 +204,17 @@ impl Section {
                     i += token.word.len();
                     token_idx += 1;
                     continue;
+                } else if b == b'&'
+                    && let Some(semi) = html[i..].find(';').filter(|&p| p < 12)
+                {
+                    let entity = &html[i..=i + semi];
+                    let decoded = crate::dom::decode_html_entities(entity);
+                    if !decoded.is_empty() && token.word.starts_with(&decoded) {
+                        // Advance past entity if it forms part of the token without breaking sync
+                        annotated.push_str(entity);
+                        i += entity.len();
+                        continue;
+                    }
                 }
             }
 
@@ -578,7 +604,8 @@ pub fn regex_find_link_css(html: &str) -> Vec<(usize, usize, String)> {
                 let tag_str = &html[abs_link..=abs_close];
                 if let Some((attr_start, attr_end, val)) = extract_attr(tag_str, "href")
                     && (find_ignore_case(&val, ".css").is_some()
-                        || find_ignore_case(tag_str, "rel=\"stylesheet\"").is_some())
+                        || find_ignore_case(tag_str, "rel=\"stylesheet\"").is_some()
+                        || find_ignore_case(tag_str, "rel='stylesheet'").is_some())
                 {
                     list.push((abs_link + attr_start, abs_link + attr_end, val));
                 }
@@ -724,8 +751,6 @@ fn regex_find_svg_image_href(html: &str) -> Vec<(usize, usize, String, &'static 
 /// Returns `(start, end_inclusive, value)` byte ranges into `html`.
 fn regex_find_attr(html: &str, attr: &str) -> Vec<(usize, usize, String)> {
     let mut list = Vec::new();
-    let pattern1 = format!(" {}=\"", attr);
-    let pattern2 = format!("<{}=\"", attr);
     let mut search_idx = 0;
 
     while search_idx < html.len() {
@@ -734,14 +759,20 @@ fn regex_find_attr(html: &str, attr: &str) -> Vec<(usize, usize, String)> {
             continue;
         }
         let slice = &html[search_idx..];
-        let p1_match = find_ignore_case(slice, &pattern1).map(|s| search_idx + s + 1);
-        let p2_match = find_ignore_case(slice, &pattern2).map(|s| search_idx + s + 1);
-
-        let abs_start = match (p1_match, p2_match) {
-            (Some(m1), Some(m2)) => m1.min(m2),
-            (Some(m1), None) => m1,
-            (None, Some(m2)) => m2,
-            (None, None) => break,
+        let mut best_match: Option<(usize, char)> = None;
+        for quote in ['"', '\''] {
+            for prefix in [' ', '\n', '\r', '\t', '<'] {
+                let pat = format!("{prefix}{attr}={quote}");
+                if let Some(pos) = find_ignore_case(slice, &pat) {
+                    let abs = search_idx + pos + 1;
+                    if best_match.is_none_or(|(b, _)| abs < b) {
+                        best_match = Some((abs, quote));
+                    }
+                }
+            }
+        }
+        let Some((abs_start, quote)) = best_match else {
+            break;
         };
 
         // Skip if inside <pre>, <code>, <script>, or <style> blocks
@@ -757,14 +788,27 @@ fn regex_find_attr(html: &str, attr: &str) -> Vec<(usize, usize, String)> {
             }
         });
 
-        if inside_code {
+        // Skip <audio>, <video>, <source>, <script> tags so media/scripts are not base64-inlined as images
+        let is_media_tag = if attr.eq_ignore_ascii_case("src")
+            && let Some(tag_open) = before_slice.rfind('<')
+        {
+            let tag_head = before_slice[tag_open..].to_ascii_lowercase();
+            tag_head.starts_with("<audio")
+                || tag_head.starts_with("<video")
+                || tag_head.starts_with("<source")
+                || tag_head.starts_with("<script")
+        } else {
+            false
+        };
+
+        if inside_code || is_media_tag {
             search_idx = abs_start + 1;
             continue;
         }
 
         let val_start = abs_start + attr.len() + 2;
         if html.is_char_boundary(val_start)
-            && let Some(end) = html[val_start..].find('"')
+            && let Some(end) = html[val_start..].find(quote)
         {
             let abs_end = val_start + end;
             if html.is_char_boundary(abs_end) {

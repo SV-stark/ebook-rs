@@ -5,6 +5,40 @@ All notable changes to `ebook-rs` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.1] - 2026-12-05
+
+### Added
+
+- **Conversion Configuration & Lazy File Loading (`src/book.rs`, `src/lib.rs`)**:
+  - Added `ConversionOptions` (title, author, cover override, extra CSS, PDF page dimensions/margins/font size, EPUB optimization) and `Book::export_format_bytes_with_options`.
+  - Added `Book::from_file_lazy`, `Book::from_file_with_passphrase`, `Book::search_with_options`, `Book::media_overlay_for_section`, `Book::footnotes_for_section` (resolving cross-file endnotes), and `AnnotationManager::update`.
+- **CLI Subcommands & Flags (`src/main.rs`)**:
+  - Added `validate <path> [--json]` and `optimize <input.epub> <output.epub>` subcommands, `--json` machine-readable output on `parse`, `search`, and `locations`, and `--format`, `--optimize`, `--title`, `--author`, `--cover`, `--css`, and `--passphrase` flags on `convert`.
+- **Cross-Language Binding Parity (`src/uniffi_api.rs`, `src/python.rs`, `src/wasm.rs`, `src/ffi.rs`)**:
+  - Added `cover_image` and `get_resource_bytes` across UniFFI, Python, WASM, and C FFI; added `get_resource_mime`, `export_format_bytes`, and `paginate_section_with_options_json` to `WasmBook`.
+  - Added `ebook_rs_last_error`, `ebook_rs_book_from_file`, `ebook_rs_section_count`, and `ebook_rs_bytes_free` to C FFI.
+
+### Changed
+
+- **Unified Lossless EPUB 3 Exporter (`src/validator.rs`, `src/book.rs`)**:
+  - Unified `Book::export_epub3_bytes` and `UniversalEpub3Exporter::export` so both CLI and library APIs preserve `book.toc()`, landmarks, page-list, archive assets, rewritten internal links, `cover-image` properties, `linear="no"`, and full OPF metadata.
+- **PDF, Kindle & Format Fidelity (`src/formats/pdf_tex_pptx.rs`, `src/formats/kindle_and_palm.rs`, `src/mobi.rs`, `src/fb2.rs`, `src/docx.rs`, `src/odt.rs`, `src/rtf.rs`, `src/pdf.rs`, `src/cbz.rs`)**:
+  - Enhanced PDF export with `ConversionOptions` layout, chapter page breaks, JPEG XObject image embedding, `/Outlines` bookmarks, Cyrillic/Greek transliteration, and `FlateDecode` compression for large streams.
+  - Added EXTH description/ISBN/subjects/cover + heading TOC extraction in `mobi.rs`; added stylesheet preservation, dynamic locale, UID, and EXTH metadata to Kindle PDB export.
+  - Added non-UTF-8 encoding detection, inline formatting, tables, `<coverpage>`, `<annotation>`, `<publish-info>`, and real `<title>` TOC extraction for FB2; added `ComicInfo.xml` metadata/manga-RTL support for CBZ; improved DOCX, ODT, RTF, and PDF-input HTML fidelity.
+
+### Fixed
+
+- **DRM, Font De-obfuscation & ZIP Error Propagation (`src/lcp.rs`, `src/deobfuscate.rs`, `src/opf.rs`, `src/book.rs`)**:
+  - Wired `LcpLicense::validate_passphrase`, `LcpEncryptionMap` (`<Compression Method="8">` DEFLATE inflation), and `LcpDecryptor::decrypt_resource` into `Book` resource and section loading.
+  - Fixed `FontDeobfuscator` URI percent-decoding, OPF `unique-identifier` selection, `get_resource_bytes` de-obfuscation, and cache restoration of `encryption.xml`.
+  - Prevented ZIP format auto-detection from swallowing `DrmProtected` and parse errors on EPUB/DOCX/PPTX/ODT.
+- **Navigation, CFI, SMIL, DOM/CSS & Optimizer (`src/dom.rs`, `src/nav.rs`, `src/cfi.rs`, `src/media_overlay.rs`, `src/section.rs`, `src/layout.rs`, `src/optimizer.rs`, `src/webpub.rs`, `src/paginator.rs`, `src/archive.rs`)**:
+  - Fixed `parse_xml_document` rejecting safe `<!DOCTYPE html>` in EPUB 3 `nav.xhtml`, preserving exported TOCs on round-trip.
+  - Fixed `Cfi` range serialization and DOM path resolution, `rewrite_overlay_tag` dropping `data-*` attributes on classed elements, `WebpubManifest` `full_path` vs relative `href` duplication, `EpubOptimizer` lazy hydration and CSS minification/purging, and `src/dom.rs` CSS combinators / UTF-8 comment stripping.
+- **HTTP Server, OPDS, Async, Bindings & Packaging (`src/server.rs`, `src/opds.rs`, `src/book.rs`, `src/python.rs`, `src/uniffi_api.rs`, `Cargo.toml`)**:
+  - Enforced exact port matching in `is_local_origin` (preventing cross-port localhost CSRF), propagated `read_body_capped` errors, fixed `OpdsEntry::download_link` MIME matching and OPDS 2.0 language maps, wrapped `from_file_async` parsing in `spawn_blocking`, bounded `UniBook::search`, released GIL in PyO3 read methods, and removed the unused direct `zlib-rs` dependency.
+
 ## [0.20.0] - 2026-11-27
 
 ### Added

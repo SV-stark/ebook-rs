@@ -95,6 +95,125 @@ impl LcpLicense {
         }
         false
     }
+
+    /// Validate that `passphrase` is non-empty, license is not expired, and `key_check` (if present) matches.
+    pub fn validate_passphrase(&self, passphrase: &str) -> Result<(), String> {
+        if passphrase.trim().is_empty() {
+            return Err("Passphrase cannot be empty for Readium LCP protected eBook".to_string());
+        }
+        let now_iso = chrono_now_iso();
+        if self.is_expired(&now_iso) {
+            return Err("Readium LCP license has expired".to_string());
+        }
+        let user_key_bytes: [u8; 32] = sha256_hash(passphrase.as_bytes());
+        if let Some(ref encryption) = self.encryption
+            && let Some(ref user_key) = encryption.user_key
+            && let Some(key_check) = user_key.get("key_check").and_then(|v| v.as_str())
+        {
+            let mut valid = false;
+            if let Ok(kc_bytes) = hex_decode(key_check).or_else(|_| {
+                base64::engine::general_purpose::STANDARD
+                    .decode(key_check)
+                    .map_err(|_| ())
+            }) && kc_bytes.len() >= 16
+            {
+                let kc_iv: [u8; 16] = kc_bytes[..16].try_into().unwrap_or([0u8; 16]);
+                let kc_cipher = &kc_bytes[16..];
+                let decryptor =
+                    cbc::Decryptor::<Aes256>::new(&user_key_bytes.into(), &kc_iv.into());
+                let mut buf = kc_cipher.to_vec();
+                if let Ok(decrypted) = decryptor.decrypt_padded::<Pkcs7>(&mut buf)
+                    && let Ok(s) = std::str::from_utf8(decrypted)
+                    && s == self.id
+                {
+                    valid = true;
+                }
+            }
+            if !valid {
+                return Err("Invalid passphrase for Readium LCP protected eBook".to_string());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Map of Readium LCP encrypted resource paths parsed from `META-INF/encryption.xml`.
+#[derive(Debug, Clone, Default)]
+pub struct LcpEncryptionMap {
+    /// Normalized lowercase path -> `true` if `<Compression Method="8">` (raw DEFLATE) is set.
+    entries: ahash::AHashMap<String, bool>,
+}
+
+impl LcpEncryptionMap {
+    /// Parse `META-INF/encryption.xml` for non-font-obfuscation encrypted entries (e.g. AES-256-CBC).
+    pub fn parse_encryption_xml(xml_content: &str) -> Self {
+        let mut entries = ahash::AHashMap::new();
+        if let Ok(doc) = crate::dom::parse_xml_document(xml_content) {
+            for node in doc.descendants() {
+                if !node.has_tag_name("EncryptedData") {
+                    continue;
+                }
+                let mut algo = String::new();
+                let mut uri = String::new();
+                let mut deflate = false;
+                for child in node.children() {
+                    if child.has_tag_name("EncryptionMethod") {
+                        if let Some(a) = child.attribute("Algorithm") {
+                            algo = a.to_string();
+                        }
+                    } else if child.has_tag_name("CipherData") {
+                        for sub in child.children() {
+                            if sub.has_tag_name("CipherReference")
+                                && let Some(u) = sub.attribute("URI")
+                            {
+                                uri = u.to_string();
+                            }
+                        }
+                    } else if child.has_tag_name("EncryptionProperties") {
+                        for desc in child.descendants() {
+                            if desc.has_tag_name("Compression")
+                                && desc.attribute("Method") == Some("8")
+                            {
+                                deflate = true;
+                            }
+                        }
+                    }
+                }
+                let is_font_obf = algo.contains("2008/embedding")
+                    || algo.contains("idpf")
+                    || algo.contains("2006/enc-font")
+                    || algo.contains("adobe")
+                    || algo.contains("enc#rc");
+                if !uri.is_empty() && !algo.is_empty() && !is_font_obf {
+                    let norm = normalize_lcp_path(&uri);
+                    entries.insert(norm, deflate);
+                }
+            }
+        }
+        Self { entries }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn is_encrypted(&self, path: &str) -> bool {
+        self.entries.contains_key(&normalize_lcp_path(path))
+    }
+
+    pub fn is_compressed(&self, path: &str) -> bool {
+        self.entries
+            .get(&normalize_lcp_path(path))
+            .copied()
+            .unwrap_or(false)
+    }
+}
+
+fn normalize_lcp_path(path: &str) -> String {
+    percent_encoding::percent_decode_str(path)
+        .decode_utf8_lossy()
+        .trim_start_matches('/')
+        .to_lowercase()
 }
 
 fn parse_iso_date_to_seconds(s: &str, is_end_of_day: bool) -> Option<i64> {
@@ -319,6 +438,27 @@ impl LcpDecryptor {
             .decrypt_padded::<Pkcs7>(&mut buf)
             .map(|decrypted| decrypted.to_vec())
             .map_err(|e| format!("AES-256-CBC decryption failed: {:?}", e))
+    }
+
+    /// Decrypt an LCP resource and optionally inflate raw DEFLATE (`<Compression Method="8">`).
+    pub fn decrypt_resource(
+        encrypted_bytes: &[u8],
+        passphrase: &str,
+        license: &LcpLicense,
+        deflate_compressed: bool,
+    ) -> Result<Vec<u8>, String> {
+        let decrypted = Self::decrypt_stream(encrypted_bytes, passphrase, license)?;
+        if !deflate_compressed {
+            return Ok(decrypted);
+        }
+        use std::io::Read as _;
+        let mut decoder = flate2::read::DeflateDecoder::new(decrypted.as_slice());
+        let mut inflated = Vec::new();
+        let mut limited = (&mut decoder).take(256 * 1024 * 1024);
+        limited
+            .read_to_end(&mut inflated)
+            .map_err(|e| format!("LCP DEFLATE decompression failed: {e}"))?;
+        Ok(inflated)
     }
 }
 

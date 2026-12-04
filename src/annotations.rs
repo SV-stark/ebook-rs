@@ -91,6 +91,21 @@ impl AnnotationManager {
         self.annotations.remove(id).is_some()
     }
 
+    /// Update an existing annotation's note and/or color.
+    pub fn update(&mut self, id: &str, note: Option<&str>, color: Option<&str>) -> bool {
+        if let Some(ann) = self.annotations.get_mut(id) {
+            if let Some(n) = note {
+                ann.note = Some(n.to_string());
+            }
+            if let Some(c) = color {
+                ann.color = c.to_string();
+            }
+            true
+        } else {
+            false
+        }
+    }
+
     /// List all annotations.
     pub fn list(&self) -> Vec<Annotation> {
         self.annotations.values().cloned().collect()
@@ -112,11 +127,22 @@ impl AnnotationManager {
             .annotations
             .values()
             .map(|ann| {
-                let selector = serde_json::json!({
+                let cfi_selector = serde_json::json!({
                     "type": "FragmentSelector",
                     "conformsTo": "http://www.idpf.org/epub/linking/cfi/epub-cfi.html",
                     "value": ann.cfi_range
                 });
+                let selector = if let Some(ref exact) = ann.selected_text {
+                    serde_json::json!([
+                        cfi_selector,
+                        {
+                            "type": "TextQuoteSelector",
+                            "exact": exact
+                        }
+                    ])
+                } else {
+                    cfi_selector
+                };
                 let target = match source_iri {
                     Some(src) => serde_json::json!({
                         "type": "SpecificResource",

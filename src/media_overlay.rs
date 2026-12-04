@@ -57,13 +57,16 @@ fn rewrite_overlay_tag(
                 .find(quote_ch)
                 .map(|p| start + p)
                 .unwrap_or(tag.len());
-            let mut merged = String::with_capacity(tag.len() + 32);
+            let mut merged = String::with_capacity(tag.len() + data.len() + 32);
             merged.push_str(&tag[..close]);
             if !merged.ends_with(' ') {
                 merged.push(' ');
             }
             merged.push_str("media-overlay-active-target");
-            merged.push_str(&tag[close..]);
+            let after_quote = (close + 1).min(tag.len());
+            merged.push_str(&tag[close..after_quote]);
+            merged.push_str(&data);
+            merged.push_str(&tag[after_quote..]);
             merged
         }
         None => {
@@ -315,6 +318,62 @@ impl MediaOverlayPackage {
                         parallels,
                     });
                 }
+            } else if node.has_tag_name("body") {
+                let mut direct_parallels = Vec::new();
+                for child in node.children() {
+                    if child.has_tag_name("par") {
+                        let par_id = child.attribute("id").map(|s| s.to_string());
+                        let mut text_ref = None;
+                        let mut audio_clip = None;
+                        for par_child in child.children() {
+                            if par_child.has_tag_name("text")
+                                && let Some(src) = par_child.attribute("src")
+                            {
+                                let full_path =
+                                    crate::archive::resolve_relative_path(smil_dir, src);
+                                let element_id = src.split('#').nth(1).map(|s| s.to_string());
+                                text_ref = Some(SmilTextRef {
+                                    src: src.to_string(),
+                                    full_path,
+                                    element_id,
+                                });
+                            } else if par_child.has_tag_name("audio")
+                                && let Some(src) = par_child.attribute("src")
+                            {
+                                let full_path =
+                                    crate::archive::resolve_relative_path(smil_dir, src);
+                                let clip_begin = par_child
+                                    .attribute("clipBegin")
+                                    .map(SmilClock::parse_npt_seconds)
+                                    .unwrap_or(0.0);
+                                let clip_end = par_child
+                                    .attribute("clipEnd")
+                                    .map(SmilClock::parse_npt_seconds)
+                                    .unwrap_or(0.0);
+                                audio_clip = Some(SmilAudioClip {
+                                    src: src.to_string(),
+                                    full_path,
+                                    clip_begin,
+                                    clip_end,
+                                });
+                            }
+                        }
+                        if text_ref.is_some() || audio_clip.is_some() {
+                            direct_parallels.push(MediaOverlayParallel {
+                                id: par_id,
+                                text: text_ref,
+                                audio: audio_clip,
+                            });
+                        }
+                    }
+                }
+                if !direct_parallels.is_empty() {
+                    sequences.push(MediaOverlaySequence {
+                        id: node.attribute("id").map(|s| s.to_string()),
+                        epub_textref: None,
+                        parallels: direct_parallels,
+                    });
+                }
             }
         }
 
@@ -355,10 +414,14 @@ impl MediaOverlayPackage {
     /// Build a complete `KaraokeCueSheet` ready for Web Audio API audio player dispatch.
     pub fn to_karaoke_cue_sheet(&self) -> KaraokeCueSheet {
         let cues = self.to_karaoke_cues();
-        let total_duration = cues
-            .iter()
-            .map(|c| c.clip_end)
-            .fold(0.0f64, |acc, val| acc.max(val));
+        let mut per_file_max: ahash::AHashMap<&str, f64> = ahash::AHashMap::new();
+        for c in &cues {
+            let entry = per_file_max.entry(c.audio_src.as_str()).or_insert(0.0);
+            if c.clip_end > *entry {
+                *entry = c.clip_end;
+            }
+        }
+        let total_duration = per_file_max.values().sum();
 
         KaraokeCueSheet {
             smil_path: self.smil_path.clone(),

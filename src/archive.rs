@@ -197,6 +197,30 @@ impl EpubArchive {
             "application/json"
         } else if ext.eq_ignore_ascii_case("smil") {
             "application/smil+xml"
+        } else if ext.eq_ignore_ascii_case("mp3") {
+            "audio/mpeg"
+        } else if ext.eq_ignore_ascii_case("m4a") {
+            "audio/mp4"
+        } else if ext.eq_ignore_ascii_case("mp4") {
+            "video/mp4"
+        } else if ext.eq_ignore_ascii_case("ogg") || ext.eq_ignore_ascii_case("oga") {
+            "audio/ogg"
+        } else if ext.eq_ignore_ascii_case("webm") {
+            "video/webm"
+        } else if ext.eq_ignore_ascii_case("opus") {
+            "audio/opus"
+        } else if ext.eq_ignore_ascii_case("aac") {
+            "audio/aac"
+        } else if ext.eq_ignore_ascii_case("wav") {
+            "audio/wav"
+        } else if ext.eq_ignore_ascii_case("avif") {
+            "image/avif"
+        } else if ext.eq_ignore_ascii_case("jxl") {
+            "image/jxl"
+        } else if ext.eq_ignore_ascii_case("ncx") {
+            "application/x-dtbncx+xml"
+        } else if ext.eq_ignore_ascii_case("opf") {
+            "application/oebps-package+xml"
         } else {
             "application/octet-stream"
         }

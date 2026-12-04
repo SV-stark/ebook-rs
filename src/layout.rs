@@ -209,6 +209,12 @@ impl RenditionLayout {
             }
         };
 
+        let width_rule =
+            if self.layout_mode == LayoutMode::Reflowable && self.flow_mode == FlowMode::Scrolled {
+                "margin: 0 auto !important; max-width: 850px !important;"
+            } else {
+                ""
+            };
         format!(
             r#"
             {}
@@ -224,8 +230,7 @@ impl RenditionLayout {
                 font-size: {}px !important;
                 line-height: {} !important;
                 padding: {}px !important;
-                margin: 0 auto !important;
-                max-width: 850px !important;
+                {}
                 box-sizing: border-box !important;
                 word-wrap: break-word !important;
                 {}
@@ -246,6 +251,7 @@ impl RenditionLayout {
             self.font_size_px,
             self.line_height,
             self.margin_px,
+            width_rule,
             mode_css
         )
     }

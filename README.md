@@ -203,7 +203,7 @@ Add `ebook-rs` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-ebook-rs = "0.19.0"
+ebook-rs = "0.20.1"
 ```
 
 Or install via `cargo`:
@@ -282,8 +282,8 @@ rag_json = book.to_rag_chunks_json(max_tokens=512)
 ebook-rs mcp
 ```
 
-The stdio server is sandboxed to the current working directory by default. To grant access to a
-specific library, pass `--sandbox-root <dir>`:
+The stdio server disables filesystem tools by default unless a sandbox root is configured via
+`--sandbox-root <dir>` or `EBOOK_RS_SANDBOX_ROOT`:
 
 ```bash
 ebook-rs mcp --sandbox-root /path/to/ebooks
@@ -314,17 +314,21 @@ ebook-rs mcp --sandbox-root /path/to/ebooks
 The `ebook-rs` executable provides several utility sub-commands:
 
 ```bash
-# Parse metadata and TOC
-ebook-rs parse sample.epub
+# Parse metadata, TOC, and spine (add --json for machine-readable stdout)
+ebook-rs parse sample.epub --json
 
-# Perform full-text search
-ebook-rs search sample.epub "query"
+# Perform full-text search (add --json for machine-readable stdout)
+ebook-rs search sample.epub "query" --json
+
+# Validate or optimize an EPUB 3 package
+ebook-rs validate sample.epub --json
+ebook-rs optimize sample.epub optimized.epub
 
 # Launch Model Context Protocol (MCP) AI server
-ebook-rs mcp
+ebook-rs mcp --sandbox-root /path/to/ebooks
 
-# Convert formats (MOBI/FB2/PDF -> EPUB / KFX / RAG JSON)
-ebook-rs convert sample.mobi output.epub
+# Convert formats with optional overrides (--format, --optimize, --title, --author, --cover, --css, --passphrase)
+ebook-rs convert sample.mobi output.epub --optimize --title "Custom Title"
 
 # Launch local HTTP Reader web server (Port 8080 via $PORT, default 8080)
 ebook-rs serve sample.epub
@@ -384,8 +388,8 @@ Format support is broad but not uniformly deep. Know these before depending on a
 | **CBR (RAR)** | **Not supported.** Opening one returns an error asking you to convert to CBZ. |
 | **PDF** | Behind the opt-in `pdf` Cargo feature (not in `default`, enabled by default in published Python wheels). Text is extracted via the third-party `unpdf` crate and rendered as Markdown sections; quality (reading order, columns, scanned/image-only PDFs) depends on that crate. No OCR. |
 | **MOBI / AZW3 / KFX** | DRM-protected files are rejected with `DrmProtected`; DRM is never removed. KFX uses a clean-room Amazon Ion 1.0 `CONT` v2 / `YJ_symbols` codec (interoperable with Calibre `KFX Input` / `KFX Output` for reflowable text and metadata, not validated against every Amazon-produced file). |
-| **LIT** | No LZX decompression is implemented, so LIT files that use compressed streams may not open. |
-| **Readium LCP** | Parses licenses and AES-256-CBC-decrypts content given a passphrase. Does **not** verify the license signature or certificate chain, and is not a certified LCP implementation. |
+| **LIT** | Supports `ITOLITLS` container parsing and LZX decompression; legacy fallback uses heuristic byte scraping. |
+| **Readium LCP** | Validates passphrases (`key_check`), expiry, and AES-256-CBC + DEFLATE (`<Compression Method="8">`) decryption. Does **not** verify the license signature or certificate chain, and is not a certified LCP implementation. |
 | **Layout / pagination** | `ReflowPaginator` is an approximation with no real font metrics; do not expect pixel-identical pages to any reading system. |
 | **HTTP reader server** | Binds to `127.0.0.1` only and is unauthenticated unless `--auth-token` / `EBOOK_RS_AUTH_TOKEN` is set. The bundled web UI does not send the token, so most routes work in the UI only when auth is disabled. Use only on trusted machines; there is no TLS. |
 | **Benchmarks** | The Calibre comparison covers a handful of samples on one machine and is not a general performance guarantee. |

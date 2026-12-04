@@ -116,10 +116,10 @@ impl ReflowPaginator {
                 "writing-mode: horizontal-tb; direction: rtl; text-align: right;".to_string()
             }
             WritingMode::VerticalRl => {
-                "writing-mode: vertical-rl; text-orientation: upright; direction: rtl;".to_string()
+                "writing-mode: vertical-rl; text-orientation: mixed; direction: rtl;".to_string()
             }
             WritingMode::VerticalLr => {
-                "writing-mode: vertical-lr; text-orientation: upright; direction: ltr;".to_string()
+                "writing-mode: vertical-lr; text-orientation: mixed; direction: ltr;".to_string()
             }
         }
     }
@@ -182,18 +182,34 @@ impl ReflowPaginator {
             }
         };
 
-        let total_pages = total_chars.div_ceil(chars_per_page);
-        let mut page_ranges = Vec::with_capacity(total_pages);
-
-        for p in 0..total_pages {
-            let start = p * chars_per_page;
-            let end = ((p + 1) * chars_per_page).min(total_chars);
+        let mut page_ranges = Vec::new();
+        let chars: Vec<char> = text.chars().collect();
+        let mut start = 0usize;
+        let mut page_num = 1usize;
+        while start < chars.len() {
+            let mut end = (start + chars_per_page).min(chars.len());
+            if end < chars.len() && !is_cjk_dominant {
+                let min_bound = start + (chars_per_page / 2);
+                let mut back = end;
+                while back > min_bound && !chars[back].is_whitespace() {
+                    back -= 1;
+                }
+                if back > min_bound {
+                    end = back;
+                }
+            }
             page_ranges.push(PageRange {
-                page_number: p + 1,
+                page_number: page_num,
                 start_char: start,
                 end_char: end,
             });
+            page_num += 1;
+            start = end;
+            while start < chars.len() && chars[start].is_whitespace() && !is_cjk_dominant {
+                start += 1;
+            }
         }
+        let total_pages = page_ranges.len().max(1);
 
         SectionPageMap {
             total_pages,

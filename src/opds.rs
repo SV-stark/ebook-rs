@@ -30,10 +30,23 @@ impl OpdsEntry {
     /// catalogs commonly do) returned whichever came first in the feed — the caller asked for an
     /// EPUB and was handed a PDF.
     pub fn download_link(&self, target_mime: Option<&str>) -> Option<&OpdsLink> {
-        let mime = target_mime.unwrap_or("application/epub+zip");
+        let norm = |m: &str| {
+            m.split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase()
+        };
+        if let Some(explicit) = target_mime {
+            let target = norm(explicit);
+            return self
+                .links
+                .iter()
+                .find(|link| norm(&link.media_type) == target);
+        }
         self.links
             .iter()
-            .find(|link| link.media_type == mime)
+            .find(|link| norm(&link.media_type) == "application/epub+zip")
             .or_else(|| {
                 self.links
                     .iter()
@@ -156,13 +169,12 @@ impl OpdsFeed {
         let v: serde_json::Value = serde_json::from_str(json_str)
             .map_err(|e| format!("Failed to parse OPDS 2.0 JSON: {}", e))?;
 
-        let title = v["metadata"]["title"]
-            .as_str()
-            .unwrap_or("OPDS JSON Catalog")
-            .to_string();
+        let title = extract_opds2_text(&v["metadata"]["title"])
+            .unwrap_or_else(|| "OPDS JSON Catalog".to_string());
 
-        let id = v["metadata"]["id"]
+        let id = v["metadata"]["identifier"]
             .as_str()
+            .or_else(|| v["metadata"]["id"].as_str())
             .unwrap_or("urn:opds:json:feed")
             .to_string();
 
@@ -216,8 +228,8 @@ fn parse_opds2_authors(val: &serde_json::Value) -> Vec<String> {
             }
         }
         serde_json::Value::Object(map) => {
-            if let Some(name) = map.get("name").and_then(|n| n.as_str()) {
-                authors.push(name.to_string());
+            if let Some(name) = map.get("name").and_then(extract_opds2_text) {
+                authors.push(name);
             }
         }
         serde_json::Value::Array(arr) => {
@@ -229,8 +241,8 @@ fn parse_opds2_authors(val: &serde_json::Value) -> Vec<String> {
                         }
                     }
                     serde_json::Value::Object(map) => {
-                        if let Some(name) = map.get("name").and_then(|n| n.as_str()) {
-                            authors.push(name.to_string());
+                        if let Some(name) = map.get("name").and_then(extract_opds2_text) {
+                            authors.push(name);
                         }
                     }
                     _ => {}
@@ -270,11 +282,26 @@ fn parse_opds2_links(arr: Option<&Vec<serde_json::Value>>, default_rel: &str) ->
     links
 }
 
+fn extract_opds2_text(val: &serde_json::Value) -> Option<String> {
+    if let Some(s) = val.as_str() {
+        return Some(s.to_string());
+    }
+    if let Some(map) = val.as_object() {
+        if let Some(en) = map.get("en").and_then(|v| v.as_str()) {
+            return Some(en.to_string());
+        }
+        for v in map.values() {
+            if let Some(s) = v.as_str() {
+                return Some(s.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn parse_opds2_publication(pub_item: &serde_json::Value) -> OpdsEntry {
-    let title = pub_item["metadata"]["title"]
-        .as_str()
-        .unwrap_or("Untitled")
-        .to_string();
+    let title = extract_opds2_text(&pub_item["metadata"]["title"])
+        .unwrap_or_else(|| "Untitled".to_string());
     let id = pub_item["metadata"]["identifier"]
         .as_str()
         .unwrap_or("")

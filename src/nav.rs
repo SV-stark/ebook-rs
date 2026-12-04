@@ -268,8 +268,22 @@ pub fn parse_nav_xhtml(html_content: &str, nav_path: &str) -> Result<Vec<NavPoin
 
 /// Parse EPUB 3 Landmarks navigation (`<nav epub:type="landmarks">`).
 pub fn parse_landmarks(html_content: &str) -> Vec<Landmark> {
+    parse_landmarks_with_base(html_content, "")
+}
+
+/// Parse EPUB 3 Landmarks navigation, resolving relative `href`s against `nav_path`.
+pub fn parse_landmarks_with_base(html_content: &str, nav_path: &str) -> Vec<Landmark> {
+    let base_dir = nav_path.rfind('/').map_or("", |idx| &nav_path[..idx]);
     let mut list = Vec::new();
-    if let Ok(doc) = crate::dom::parse_xml_document(html_content) {
+    let repaired;
+    let effective = match crate::dom::parse_xml_document(html_content) {
+        Ok(_) => html_content,
+        Err(_) => {
+            repaired = crate::dom::sanitize_and_repair_xml(html_content);
+            &repaired
+        }
+    };
+    if let Ok(doc) = crate::dom::parse_xml_document(effective) {
         for node in doc.descendants() {
             if node.has_tag_name("nav") {
                 let is_landmarks = get_attr_val(&node, "type")
@@ -280,9 +294,14 @@ pub fn parse_landmarks(html_content: &str) -> Vec<Landmark> {
                     for a in node.descendants() {
                         if a.has_tag_name("a") {
                             let epub_type = get_attr_val(&a, "type").unwrap_or_default();
-                            let href = a.attribute("href").unwrap_or("").to_string();
-                            let label = a.text().unwrap_or("").trim().to_string();
-                            if !href.is_empty() {
+                            let raw_href = a.attribute("href").unwrap_or("");
+                            let label = collect_element_text(&a);
+                            if !raw_href.is_empty() {
+                                let href = if base_dir.is_empty() {
+                                    raw_href.to_string()
+                                } else {
+                                    resolve_relative_path(base_dir, raw_href)
+                                };
                                 list.push(Landmark {
                                     epub_type,
                                     label,
@@ -300,8 +319,22 @@ pub fn parse_landmarks(html_content: &str) -> Vec<Landmark> {
 
 /// Parse EPUB 3 Page List navigation (`<nav epub:type="page-list">`).
 pub fn parse_page_list(html_content: &str) -> Vec<PageListItem> {
+    parse_page_list_with_base(html_content, "")
+}
+
+/// Parse EPUB 3 Page List navigation, resolving relative `href`s against `nav_path`.
+pub fn parse_page_list_with_base(html_content: &str, nav_path: &str) -> Vec<PageListItem> {
+    let base_dir = nav_path.rfind('/').map_or("", |idx| &nav_path[..idx]);
     let mut list = Vec::new();
-    if let Ok(doc) = crate::dom::parse_xml_document(html_content) {
+    let repaired;
+    let effective = match crate::dom::parse_xml_document(html_content) {
+        Ok(_) => html_content,
+        Err(_) => {
+            repaired = crate::dom::sanitize_and_repair_xml(html_content);
+            &repaired
+        }
+    };
+    if let Ok(doc) = crate::dom::parse_xml_document(effective) {
         for node in doc.descendants() {
             if node.has_tag_name("nav") {
                 let is_pagelist = get_attr_val(&node, "type")
@@ -311,9 +344,14 @@ pub fn parse_page_list(html_content: &str) -> Vec<PageListItem> {
                 if is_pagelist {
                     for a in node.descendants() {
                         if a.has_tag_name("a") {
-                            let href = a.attribute("href").unwrap_or("").to_string();
-                            let label = a.text().unwrap_or("").trim().to_string();
-                            if !href.is_empty() {
+                            let raw_href = a.attribute("href").unwrap_or("");
+                            let label = collect_element_text(&a);
+                            if !raw_href.is_empty() {
+                                let href = if base_dir.is_empty() {
+                                    raw_href.to_string()
+                                } else {
+                                    resolve_relative_path(base_dir, raw_href)
+                                };
                                 list.push(PageListItem {
                                     page: label.clone(),
                                     label,
@@ -327,6 +365,23 @@ pub fn parse_page_list(html_content: &str) -> Vec<PageListItem> {
         }
     }
     list
+}
+
+fn collect_element_text(node: &roxmltree::Node) -> String {
+    let direct = node.text().unwrap_or("").trim();
+    if !direct.is_empty() {
+        return direct.to_string();
+    }
+    let mut parts = Vec::new();
+    for desc in node.descendants() {
+        if let Some(t) = desc.text() {
+            let trimmed = t.trim();
+            if !trimmed.is_empty() {
+                parts.push(trimmed);
+            }
+        }
+    }
+    parts.join(" ")
 }
 
 fn get_attr_val(node: &roxmltree::Node, name: &str) -> Option<String> {
@@ -388,8 +443,12 @@ fn parse_nav_list(ol_node: &roxmltree::Node, base_dir: &str, depth: usize) -> Ve
                 }
             }
 
-            if !href.is_empty() {
-                let full_path = resolve_relative_path(base_dir, &href);
+            if !href.is_empty() || !subitems.is_empty() {
+                let full_path = if href.is_empty() {
+                    String::new()
+                } else {
+                    resolve_relative_path(base_dir, &href)
+                };
                 points.push(NavPoint {
                     id,
                     label: if label.is_empty() {

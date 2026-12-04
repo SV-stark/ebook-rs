@@ -14,14 +14,16 @@ import json
 
 from ebook_rs import Book
 
-# Open book from file path or byte buffer
+# Open book from file path (str or pathlib.Path) or byte buffer
 book = Book.open("sample.epub")
 
 print(f"Title: {book.title}")
 print(f"Authors: {', '.join(book.authors)}")
 print(f"Sections count: {book.section_count}")
 
-# Extract plain text from chapter 0
+# Extract cover image, raw assets, and plain text (GIL released on reads)
+cover = book.cover_image()
+css_bytes, css_mime = book.get_resource_bytes("OEBPS/style.css")
 text = book.get_section(0).plain_text
 
 # Full text search

@@ -22,6 +22,9 @@ async function run() {
   console.log('Book Title:', book.title);
   
   const sectionHtml = book.get_section_html(0);
+  const cover = book.cover_image();
+  const assetBytes = book.get_resource_bytes('OEBPS/style.css');
+  const assetMime = book.get_resource_mime('OEBPS/style.css');
   document.getElementById('content').innerHTML = sectionHtml;
 }
 

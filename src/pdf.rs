@@ -149,6 +149,7 @@ impl PdfBook {
             direction: PageProgressionDirection::Ltr,
             meta_properties: AHashMap::new(),
             accessibility: Default::default(),
+            ..Default::default()
         };
 
         let opf = OpfPackage {
@@ -177,6 +178,7 @@ impl PdfBook {
             font_deobfuscator: FontDeobfuscator::parse_encryption_xml(""),
             lcp_passphrase: None,
             lcp_license: None,
+            lcp_encryption: Default::default(),
             media_overlays: AHashMap::new(),
             render_cache: Default::default(),
             hydrated_cache: Default::default(),
@@ -204,23 +206,93 @@ fn markdown_to_html(md: &str, page_num: usize) -> String {
             .replace('>', "&gt;")
             .replace('"', "&quot;")
     }
+    fn render_inline_md(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        let mut rest = s;
+        while !rest.is_empty() {
+            if let Some(after) = rest.strip_prefix("**")
+                && let Some(end) = after.find("**")
+            {
+                out.push_str(&format!("<strong>{}</strong>", escape_html(&after[..end])));
+                rest = &after[end + 2..];
+                continue;
+            }
+            if let Some(after) = rest.strip_prefix('*')
+                && !after.starts_with('*')
+                && let Some(end) = after.find('*')
+            {
+                out.push_str(&format!("<em>{}</em>", escape_html(&after[..end])));
+                rest = &after[end + 1..];
+                continue;
+            }
+            if let Some(after) = rest.strip_prefix('`')
+                && let Some(end) = after.find('`')
+            {
+                out.push_str(&format!("<code>{}</code>", escape_html(&after[..end])));
+                rest = &after[end + 1..];
+                continue;
+            }
+            if let Some(after) = rest.strip_prefix('[')
+                && let Some(mid) = after.find("](")
+                && let Some(end) = after[mid + 2..].find(')')
+            {
+                let label = &after[..mid];
+                let url = &after[mid + 2..mid + 2 + end];
+                out.push_str(&format!(
+                    "<a href=\"{}\">{}</a>",
+                    escape_html(url),
+                    escape_html(label)
+                ));
+                rest = &after[mid + 2 + end + 1..];
+                continue;
+            }
+            let ch = rest.chars().next().unwrap();
+            match ch {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"),
+                _ => out.push(ch),
+            }
+            rest = &rest[ch.len_utf8()..];
+        }
+        out
+    }
 
+    let mut in_ul = false;
     for line in md.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
+            if in_ul {
+                html.push_str("</ul>\n");
+                in_ul = false;
+            }
             continue;
         }
-        if let Some(h1) = trimmed.strip_prefix("# ") {
-            html.push_str(&format!("<h1>{}</h1>\n", escape_html(h1.trim())));
-        } else if let Some(h2) = trimmed.strip_prefix("## ") {
-            html.push_str(&format!("<h2>{}</h2>\n", escape_html(h2.trim())));
-        } else if let Some(h3) = trimmed.strip_prefix("### ") {
-            html.push_str(&format!("<h3>{}</h3>\n", escape_html(h3.trim())));
-        } else if let Some(bullet) = trimmed.strip_prefix("- ") {
-            html.push_str(&format!("<li>{}</li>\n", escape_html(bullet.trim())));
-        } else {
-            html.push_str(&format!("<p>{}</p>\n", escape_html(trimmed)));
+        if let Some(bullet) = trimmed.strip_prefix("- ") {
+            if !in_ul {
+                html.push_str("<ul>\n");
+                in_ul = true;
+            }
+            html.push_str(&format!("  <li>{}</li>\n", render_inline_md(bullet.trim())));
+            continue;
         }
+        if in_ul {
+            html.push_str("</ul>\n");
+            in_ul = false;
+        }
+        if let Some(h1) = trimmed.strip_prefix("# ") {
+            html.push_str(&format!("<h1>{}</h1>\n", render_inline_md(h1.trim())));
+        } else if let Some(h2) = trimmed.strip_prefix("## ") {
+            html.push_str(&format!("<h2>{}</h2>\n", render_inline_md(h2.trim())));
+        } else if let Some(h3) = trimmed.strip_prefix("### ") {
+            html.push_str(&format!("<h3>{}</h3>\n", render_inline_md(h3.trim())));
+        } else {
+            html.push_str(&format!("<p>{}</p>\n", render_inline_md(trimmed)));
+        }
+    }
+    if in_ul {
+        html.push_str("</ul>\n");
     }
     html.push_str("</div>");
     html

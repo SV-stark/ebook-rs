@@ -146,6 +146,7 @@ fn test_lcp_official_encryption_content_key_sibling_and_webpub_manifest_enhancem
     let manifest = book.to_webpub_manifest();
     assert!(!manifest.resources.is_empty());
     assert!(manifest.metadata.identifier.is_some());
+    assert_eq!(manifest.metadata.modified, book.metadata().modified_date);
     assert!(!manifest.reading_order.is_empty());
 
     // 3. Test ReadiumLocator `fragments` alongside `fragment`

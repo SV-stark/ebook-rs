@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "ebook-rs"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aes",
  "ahash",
@@ -446,7 +446,6 @@ dependencies = [
  "wasm-bindgen",
  "whatlang",
  "zip",
- "zlib-rs",
  "zstd",
 ]
 

@@ -83,6 +83,20 @@ impl WasmBook {
         Ok(bytes)
     }
 
+    /// Retrieve MIME type for a resource path.
+    pub fn get_resource_mime(&self, path: &str) -> Result<String, JsValue> {
+        let (_, mime) = self
+            .inner
+            .get_resource_bytes(path)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(mime.to_string())
+    }
+
+    /// Retrieve cover image bytes if present.
+    pub fn cover_image(&self) -> Option<Vec<u8>> {
+        self.inner.cover_image().map(|(bytes, _)| bytes)
+    }
+
     /// Get NLP reading analytics for a section as JSON string (word count, reading time WPM, difficulty score, keywords).
     pub fn get_section_analytics_json(&self, index: usize) -> Result<String, JsValue> {
         let sec = self
@@ -99,6 +113,33 @@ impl WasmBook {
             .get_section(index)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         serde_json::to_string(&sec.paginate(None)).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Get virtual reflow page map for a section with explicit viewport and font configuration.
+    pub fn paginate_section_with_options_json(
+        &self,
+        index: usize,
+        font_size_px: u32,
+        viewport_width_px: u32,
+        viewport_height_px: u32,
+        is_vertical: bool,
+    ) -> Result<String, JsValue> {
+        let sec = self
+            .inner
+            .get_section(index)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let mut paginator = crate::paginator::ReflowPaginator::new(
+            font_size_px,
+            1.6,
+            viewport_width_px,
+            viewport_height_px,
+            24,
+        );
+        if is_vertical {
+            paginator = paginator.with_writing_mode(crate::layout::WritingMode::VerticalRl);
+        }
+        let map = paginator.paginate_section(&sec);
+        serde_json::to_string(&map).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     /// Resolve CFI string to DOM element selector and offset target JSON string (F1 WASM Fix).
@@ -143,6 +184,13 @@ impl WasmBook {
     /// Re-export publication as Universal EPUB3 raw Uint8Array byte vector.
     pub fn export_epub_bytes(&self) -> Result<Vec<u8>, JsValue> {
         crate::UniversalEpub3Exporter::export(&self.inner)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Export publication to any supported output format by name/extension.
+    pub fn export_format_bytes(&self, format: &str) -> Result<Vec<u8>, JsValue> {
+        self.inner
+            .export_format_bytes(format)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 

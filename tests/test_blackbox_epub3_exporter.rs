@@ -237,3 +237,16 @@ fn test_epub3_export_rewrites_relative_resource_urls_on_relocation() {
     assert!(zip.by_name("OEBPS/EPUB/scripts/app.js").is_ok());
     assert!(zip.by_name("OEBPS/sec_1.xhtml").is_ok());
 }
+
+#[test]
+fn test_epub3_export_preserves_toc_roundtrip() {
+    let sample = ebook_rs::generate_sample_epub().expect("sample epub");
+    let book = Book::from_bytes(&sample).expect("parse sample");
+    let orig_toc_len = book.toc().len();
+    assert!(orig_toc_len > 0);
+
+    let exported = book.export_epub3_bytes().expect("export epub3");
+    let roundtrip = Book::from_bytes(&exported).expect("reparse exported epub3");
+    assert_eq!(roundtrip.toc().len(), orig_toc_len);
+    assert_eq!(roundtrip.toc()[0].label, book.toc()[0].label);
+}

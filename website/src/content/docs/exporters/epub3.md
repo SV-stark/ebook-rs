@@ -17,6 +17,6 @@ std::fs::write("output.epub", epub_bytes)?;
 
 1. Uncompressed `mimetype` header (`application/epub+zip`) per the EPUB OCF specification.
 2. `META-INF/container.xml` pointing to `OEBPS/content.opf`.
-3. `OEBPS/content.opf` manifest and spine with asset deduplication, required `<meta property="dcterms:modified">` UTC timestamp, and preserved `page-progression-direction="rtl"`.
-4. `OEBPS/nav.xhtml` EPUB 3 navigation document (with collision guards for root `nav.xhtml` inputs).
+3. `OEBPS/content.opf` manifest and spine with full OPF metadata (`dc:description`, `dc:publisher`, `dc:subject`, `dc:date`, `dc:rights`, `dc:contributor`, `cover-image` property, `linear="no"`, `dcterms:modified`), and preserved `page-progression-direction="rtl"`.
+4. `OEBPS/nav.xhtml` EPUB 3 navigation document preserving `book.toc()`, landmarks, and page-list (falling back to spine labels if TOC is empty).
 5. Relocated XHTML spine documents (`OEBPS/sec_*.xhtml`) with rewritten relative `href`, `src`, `xlink:href`, and `poster` URLs plus embedded images and fonts.

@@ -226,7 +226,10 @@ fn dom_to_docx(
                 let style_id = match tag.as_str() {
                     "h1" => "Heading1",
                     "h2" => "Heading2",
-                    _ => "Heading3",
+                    "h3" => "Heading3",
+                    "h4" => "Heading4",
+                    "h5" => "Heading5",
+                    _ => "Heading6",
                 };
                 let mut runs = String::new();
                 render_docx_runs(
@@ -3042,6 +3045,7 @@ fn default_metadata(title: &str) -> Metadata {
         direction: PageProgressionDirection::Ltr,
         meta_properties: AHashMap::new(),
         accessibility: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -3065,6 +3069,7 @@ fn build_synthetic_book(
         font_deobfuscator: FontDeobfuscator::parse_encryption_xml(""),
         lcp_passphrase: None,
         lcp_license: None,
+        lcp_encryption: Default::default(),
         media_overlays: AHashMap::new(),
         render_cache: Default::default(),
         hydrated_cache: Default::default(),

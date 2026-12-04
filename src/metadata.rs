@@ -21,6 +21,14 @@ pub struct Metadata {
     pub rights: Option<String>,
     pub description: Option<String>,
     pub identifier: Option<String>,
+    #[serde(default)]
+    pub identifiers: Vec<String>,
+    #[serde(default)]
+    pub contributors: Vec<String>,
+    #[serde(default)]
+    pub series: Option<String>,
+    #[serde(default)]
+    pub series_index: Option<f64>,
     pub pub_date: Option<String>,
     pub modified_date: Option<String>,
     pub subjects: Vec<String>,

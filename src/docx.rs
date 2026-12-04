@@ -154,6 +154,9 @@ impl DocxBook {
             let tag = node.tag_name().name();
 
             if tag == "p" {
+                if node.ancestors().any(|a| a.tag_name().name() == "tbl") {
+                    continue;
+                }
                 // Check if paragraph is a Heading or contains page break
                 let mut heading_level: Option<u32> = None;
                 let mut has_page_break = false;
@@ -177,6 +180,12 @@ impl DocxBook {
                                             heading_level = Some(2);
                                         } else if val_low == "heading3" || val_low == "heading 3" || val_low == "3" {
                                             heading_level = Some(3);
+                                        } else if val_low == "heading4" || val_low == "heading 4" || val_low == "4" {
+                                            heading_level = Some(4);
+                                        } else if val_low == "heading5" || val_low == "heading 5" || val_low == "5" {
+                                            heading_level = Some(5);
+                                        } else if val_low == "heading6" || val_low == "heading 6" || val_low == "6" {
+                                            heading_level = Some(6);
                                         }
                                     }
                             }
@@ -270,6 +279,12 @@ impl DocxBook {
             } else if tag == "tbl" {
                 let tbl_html = render_table_html(&node);
                 current_html.push_str(&tbl_html);
+                let tbl_text = extract_node_text(&node);
+                let trimmed = tbl_text.trim();
+                if !trimmed.is_empty() {
+                    current_text.push_str(trimmed);
+                    current_text.push('\n');
+                }
             }
         }
 
@@ -334,6 +349,7 @@ impl DocxBook {
             direction: PageProgressionDirection::Ltr,
             meta_properties: AHashMap::new(),
             accessibility: Default::default(),
+            ..Default::default()
         };
 
         let opf = OpfPackage {
@@ -362,6 +378,7 @@ impl DocxBook {
             font_deobfuscator: FontDeobfuscator::parse_encryption_xml(""),
             lcp_passphrase: None,
             lcp_license: None,
+            lcp_encryption: Default::default(),
             media_overlays: AHashMap::new(),
             render_cache: Default::default(),
             hydrated_cache: Default::default(),
@@ -464,6 +481,22 @@ fn render_paragraph_html(node: &roxmltree::Node, rels: &AHashMap<String, String>
                     escaped = format!("<strong>{}</strong>", escaped);
                 }
                 html.push_str(&escaped);
+            }
+        } else if tag == "hyperlink" {
+            let inner = render_paragraph_html(&child, rels);
+            let rel_id = child
+                .attribute((
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+                    "id",
+                ))
+                .or_else(|| child.attribute("r:id"))
+                .or_else(|| child.attribute("id"));
+            if let Some(rid) = rel_id
+                && let Some(target) = rels.get(rid)
+            {
+                html.push_str(&format!("<a href=\"{}\">{}</a>", xml_escape(target), inner));
+            } else {
+                html.push_str(&inner);
             }
         }
     }

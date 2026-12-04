@@ -447,6 +447,7 @@ impl TxtBook {
             direction: PageProgressionDirection::Ltr,
             meta_properties: AHashMap::new(),
             accessibility: Default::default(),
+            ..Default::default()
         };
 
         let opf = OpfPackage {
@@ -475,6 +476,7 @@ impl TxtBook {
             font_deobfuscator: FontDeobfuscator::parse_encryption_xml(""),
             lcp_passphrase: None,
             lcp_license: None,
+            lcp_encryption: Default::default(),
             media_overlays: AHashMap::new(),
             render_cache: Default::default(),
             hydrated_cache: Default::default(),

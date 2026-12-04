@@ -119,6 +119,40 @@ impl OdtBook {
             buf
         }
 
+        fn render_odt_inline(node: &roxmltree::Node) -> String {
+            let mut out = String::new();
+            for child in node.children() {
+                if child.is_text() {
+                    if let Some(t) = child.text() {
+                        out.push_str(&xml_escape(t));
+                    }
+                    continue;
+                }
+                if !child.is_element() {
+                    continue;
+                }
+                match child.tag_name().name() {
+                    "a" => {
+                        let href = child
+                            .attributes()
+                            .find(|a| a.name() == "href" || a.name().ends_with(":href"))
+                            .map(|a| a.value())
+                            .unwrap_or("#");
+                        out.push_str(&format!(
+                            "<a href=\"{}\">{}</a>",
+                            xml_escape(href),
+                            render_odt_inline(&child)
+                        ));
+                    }
+                    "s" => out.push(' '),
+                    "tab" => out.push('\t'),
+                    "line-break" => out.push_str("<br/>"),
+                    _ => out.push_str(&render_odt_inline(&child)),
+                }
+            }
+            out
+        }
+
         fn xml_escape(input: &str) -> String {
             input
                 .replace('&', "&amp;")
@@ -175,8 +209,19 @@ impl OdtBook {
                             current_text.clear();
                         }
 
+                        let level: u8 = node
+                            .attribute((
+                                "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+                                "outline-level",
+                            ))
+                            .or_else(|| node.attribute("text:outline-level"))
+                            .or_else(|| node.attribute("outline-level"))
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(2)
+                            .clamp(2, 6);
                         current_heading = h_text.to_string();
-                        current_html.push_str(&format!("<h2>{}</h2>\n", xml_escape(h_text)));
+                        current_html
+                            .push_str(&format!("<h{level}>{}</h{level}>\n", xml_escape(h_text)));
                         current_text.push_str(h_text);
                         current_text.push('\n');
 
@@ -190,10 +235,17 @@ impl OdtBook {
                         });
                     }
                 } else if tag_name == "p" {
+                    if node
+                        .ancestors()
+                        .any(|a| a.tag_name().name() == "table" || a.tag_name().name() == "list")
+                    {
+                        continue;
+                    }
+                    let inner_html = render_odt_inline(&node);
                     let text_raw = collect_descendant_text(&node);
                     let p_text = text_raw.trim();
-                    if !p_text.is_empty() {
-                        current_html.push_str(&format!("<p>{}</p>\n", xml_escape(p_text)));
+                    if !inner_html.trim().is_empty() {
+                        current_html.push_str(&format!("<p>{}</p>\n", inner_html.trim()));
                         current_text.push_str(p_text);
                         current_text.push('\n');
                     }
@@ -211,6 +263,48 @@ impl OdtBook {
                             }
                         }
                     }
+                } else if tag_name == "list"
+                    && !node.ancestors().any(|a| a.tag_name().name() == "list")
+                {
+                    current_html.push_str("<ul>\n");
+                    for item in node
+                        .descendants()
+                        .filter(|d| d.tag_name().name() == "list-item")
+                    {
+                        let txt = collect_descendant_text(&item);
+                        let trimmed = txt.trim();
+                        if !trimmed.is_empty() {
+                            current_html.push_str(&format!("  <li>{}</li>\n", xml_escape(trimmed)));
+                            current_text.push_str(trimmed);
+                            current_text.push('\n');
+                        }
+                    }
+                    current_html.push_str("</ul>\n");
+                } else if tag_name == "table"
+                    && !node.ancestors().any(|a| a.tag_name().name() == "table")
+                {
+                    current_html.push_str("<table>\n");
+                    for row in node
+                        .children()
+                        .filter(|c| c.tag_name().name() == "table-row")
+                    {
+                        current_html.push_str("  <tr>");
+                        for cell in row
+                            .children()
+                            .filter(|c| c.tag_name().name() == "table-cell")
+                        {
+                            let txt = collect_descendant_text(&cell);
+                            let trimmed = txt.trim();
+                            current_html.push_str(&format!("<td>{}</td>", xml_escape(trimmed)));
+                            if !trimmed.is_empty() {
+                                current_text.push_str(trimmed);
+                                current_text.push(' ');
+                            }
+                        }
+                        current_html.push_str("</tr>\n");
+                        current_text.push('\n');
+                    }
+                    current_html.push_str("</table>\n");
                 } else if tag_name == "image" {
                     // Standalone image outside paragraph or heading
                     let in_p_or_h = node
@@ -283,6 +377,7 @@ impl OdtBook {
             direction: PageProgressionDirection::Ltr,
             meta_properties: AHashMap::new(),
             accessibility: Default::default(),
+            ..Default::default()
         };
 
         let opf = OpfPackage {
@@ -311,6 +406,7 @@ impl OdtBook {
             font_deobfuscator: FontDeobfuscator::parse_encryption_xml(""),
             lcp_passphrase: None,
             lcp_license: None,
+            lcp_encryption: Default::default(),
             media_overlays: AHashMap::new(),
             render_cache: Default::default(),
             hydrated_cache: Default::default(),

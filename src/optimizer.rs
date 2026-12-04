@@ -52,6 +52,9 @@ impl EpubOptimizer {
             purged_css_rules_count: 0,
         };
 
+        // Hydrate lazy sections first so DOM identifier scanning and HTML minification see real content.
+        book.hydrate_all_sections();
+
         // Measure the input first: `saved_bytes` and friends were never written by anything in
         // the crate, so every caller reading this report showed "0 bytes -> 0 bytes, saved 0"
         // no matter how much the optimizer actually removed.
@@ -238,9 +241,11 @@ impl EpubOptimizer {
         let mut out = String::with_capacity(css.len());
         let bytes = css.as_bytes();
         let mut i = 0;
+        let mut in_quote: Option<char> = None;
+        let mut brace_depth = 0usize;
 
         while i < bytes.len() {
-            if css[i..].starts_with("/*") {
+            if in_quote.is_none() && css[i..].starts_with("/*") {
                 if let Some(end_idx) = css[i + 2..].find("*/") {
                     i += 2 + end_idx + 2;
                 } else {
@@ -252,11 +257,34 @@ impl EpubOptimizer {
             let ch = css[i..].chars().next().unwrap_or(' ');
             let ch_len = ch.len_utf8();
 
+            if let Some(q) = in_quote {
+                out.push(ch);
+                if ch == q && !out.ends_with(&format!("\\{q}")) {
+                    in_quote = None;
+                }
+                i += ch_len;
+                continue;
+            }
+
+            if ch == '"' || ch == '\'' {
+                in_quote = Some(ch);
+                out.push(ch);
+                i += ch_len;
+                continue;
+            }
+
+            if ch == '{' {
+                brace_depth += 1;
+            } else if ch == '}' {
+                brace_depth = brace_depth.saturating_sub(1);
+            }
+
             if ch.is_whitespace() {
+                let after_colon_in_decl = brace_depth > 0 && out.ends_with(':');
                 if !out.ends_with(' ')
                     && !out.ends_with('{')
                     && !out.ends_with('}')
-                    && !out.ends_with(':')
+                    && !after_colon_in_decl
                     && !out.ends_with(';')
                     && !out.ends_with(',')
                     && !out.is_empty()
@@ -267,7 +295,9 @@ impl EpubOptimizer {
                 continue;
             }
 
-            if (ch == '{' || ch == '}' || ch == ':' || ch == ';' || ch == ',') && out.ends_with(' ')
+            let strip_before_colon = ch == ':' && brace_depth > 0;
+            if (ch == '{' || ch == '}' || strip_before_colon || ch == ';' || ch == ',')
+                && out.ends_with(' ')
             {
                 out.pop();
             }
@@ -348,7 +378,7 @@ impl EpubOptimizer {
                     &trimmed[open_brace + 1..]
                 };
 
-                // Check selector components
+                // Check selector components across all combinators (conservative: keep if any simple/attribute selector matches)
                 let mut is_used = false;
                 for selector in selector_part.split(',') {
                     let clean_sel = selector.trim();
@@ -356,42 +386,56 @@ impl EpubOptimizer {
                         || clean_sel == ":root"
                         || clean_sel == "html"
                         || clean_sel == "body"
+                        || clean_sel.contains('[')
                     {
                         is_used = true;
                         break;
                     }
 
-                    // Check if class selector (.my-class)
-                    if let Some(dot_idx) = clean_sel.find('.') {
-                        let class_name: String = clean_sel[dot_idx + 1..]
-                            .chars()
-                            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-                            .collect();
-                        if used_classes.contains(&class_name) {
-                            is_used = true;
-                            break;
+                    let mut idx = 0;
+                    let sel_bytes = clean_sel.as_bytes();
+                    while idx < sel_bytes.len() {
+                        if sel_bytes[idx] == b'.' {
+                            let name: String = clean_sel[idx + 1..]
+                                .chars()
+                                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                                .collect();
+                            if !name.is_empty() && used_classes.contains(&name) {
+                                is_used = true;
+                                break;
+                            }
+                            idx += 1 + name.len();
+                        } else if sel_bytes[idx] == b'#' {
+                            let name: String = clean_sel[idx + 1..]
+                                .chars()
+                                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                                .collect();
+                            if !name.is_empty() && used_ids.contains(&name) {
+                                is_used = true;
+                                break;
+                            }
+                            idx += 1 + name.len();
+                        } else if sel_bytes[idx].is_ascii_alphabetic()
+                            && (idx == 0
+                                || matches!(
+                                    sel_bytes[idx - 1],
+                                    b' ' | b'\t' | b'\n' | b'\r' | b'>' | b'+' | b'~'
+                                ))
+                        {
+                            let tag: String = clean_sel[idx..]
+                                .chars()
+                                .take_while(|c| c.is_ascii_alphabetic())
+                                .collect();
+                            if !tag.is_empty() && used_tags.contains(&tag.to_ascii_lowercase()) {
+                                is_used = true;
+                                break;
+                            }
+                            idx += tag.len().max(1);
+                        } else {
+                            idx += 1;
                         }
                     }
-
-                    // Check if ID selector (#my-id)
-                    if let Some(hash_idx) = clean_sel.find('#') {
-                        let id_name: String = clean_sel[hash_idx + 1..]
-                            .chars()
-                            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-                            .collect();
-                        if used_ids.contains(&id_name) {
-                            is_used = true;
-                            break;
-                        }
-                    }
-
-                    // Check tag selector
-                    let tag_name: String = clean_sel
-                        .chars()
-                        .take_while(|c| c.is_ascii_alphabetic())
-                        .collect();
-                    if !tag_name.is_empty() && used_tags.contains(&tag_name) {
-                        is_used = true;
+                    if is_used {
                         break;
                     }
                 }

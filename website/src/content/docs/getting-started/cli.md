@@ -17,7 +17,7 @@ ebook-rs <COMMAND> [OPTIONS]
 Prints eBook metadata, Table of Contents (TOC), and spine structure in JSON format for any of the **30 supported input formats**.
 
 ```bash
-ebook-rs parse <path.epub|kfx|mobi|azw3|fb2|pdf|docx|odt|rtf|pptx|tex|typ|adoc|org|rst|pdb|pmlz|rb|tcr|htmlz|txtz|oeb|zip|...>
+ebook-rs parse <path> [--json]
 ```
 
 ---
@@ -26,17 +26,18 @@ ebook-rs parse <path.epub|kfx|mobi|azw3|fb2|pdf|docx|odt|rtf|pptx|tex|typ|adoc|o
 Runs high-speed SIMD accelerated full-text search across all book chapters and prints matched CFI locators and highlighted snippets.
 
 ```bash
-ebook-rs search <path.epub> "search term"
+ebook-rs search <path> "search term" [--json]
 ```
 
 ---
 
 ### 3. `convert`
-Converts any of the **30 supported input formats** to any of the **27 supported pure-Rust output formats** (`epub`, `kepub`, `kfx`, `mobi`, `azw3`, `fb2`, `pdf`, `docx`, `odt`, `rtf`, `pptx`, `html`, `htmlz`, `txt`, `txtz`, `md`, `oeb`, `zip`, `pdb`, `pmlz`, `rb`, `tcr`, `typ`/`typst`, `adoc`, `org`, `rst`, `tex`) or **AI RAG JSON** (`json`).
+Converts any of the **30 supported input formats** to any of the **28 supported pure-Rust output formats** (`epub`, `kepub`, `kfx`, `mobi`, `azw3`, `fb2`, `pdf`, `docx`, `odt`, `rtf`, `pptx`, `html`, `htmlz`, `txt`, `txtz`, `md`, `oeb`, `zip`, `pdb`, `pmlz`, `rb`, `tcr`, `lit`, `typ`/`typst`, `adoc`, `org`, `rst`, `tex`) or **AI RAG JSON** (`json`), with optional overrides:
+`--format <fmt>`, `--optimize`, `--title <t>`, `--author <a>`, `--cover <img_path>`, `--css <css_path>`, and `--passphrase <p>`.
 
 ```bash
-# Convert MOBI to EPUB 3
-ebook-rs convert book.mobi output.epub
+# Convert MOBI to optimized EPUB 3 with custom title
+ebook-rs convert book.mobi output.epub --optimize --title "Custom Title"
 
 # Convert EPUB to Amazon KFX or Kobo KEPUB
 ebook-rs convert book.epub output.kfx
@@ -73,9 +74,11 @@ ebook-rs serve book.epub
 
 ---
 
-### 6. `locations`
-Computes IDPF Readium CFI reading progress locations across the entire book.
+### 6. `locations`, `validate`, and `optimize`
+Computes IDPF Readium CFI reading progress locations, validates EPUB 2/3 structural conformance, or runs the lossless EPUB 3 optimizer.
 
 ```bash
-ebook-rs locations book.epub
+ebook-rs locations book.epub [--json]
+ebook-rs validate book.epub [--json]
+ebook-rs optimize book.epub optimized.epub
 ```

@@ -124,9 +124,12 @@ impl ReaderServer {
             let active_cnt = Arc::clone(&active_threads);
             let auth_tok = server_auth_token.clone();
             let sandbox = sandbox_root.clone();
+            let server_port = self.port;
 
             active_cnt.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            std::thread::spawn(move || {
+            let active_cnt_err = Arc::clone(&active_threads);
+            if std::thread::Builder::new()
+                .spawn(move || {
                 let _guard = ThreadGuard(active_cnt);
 
                 // DNS Rebinding Protection: Verify Host header if present.
@@ -230,8 +233,11 @@ impl ReaderServer {
 
                         // Validate Content-Type: application/json
                         let content_type = header_value(&request, "Content-Type");
-                        let is_json =
-                            content_type.is_some_and(|ct| ct.starts_with("application/json"));
+                        let is_json = content_type.is_some_and(|ct| {
+                            ct.trim()
+                                .to_ascii_lowercase()
+                                .starts_with("application/json")
+                        });
                         if !is_json {
                             send_json(
                                 request,
@@ -242,7 +248,7 @@ impl ReaderServer {
                         }
 
                         // Anti-CSRF: reject cross-origin browser requests.
-                        if !is_same_origin(&request) {
+                        if !is_same_origin(&request, server_port) {
                             send_json(
                                 request,
                                 403,
@@ -300,7 +306,7 @@ impl ReaderServer {
                                 );
                                 return;
                             }
-                            if !is_same_origin(&request) {
+                            if !is_same_origin(&request, server_port) {
                                 send_text(
                                     request,
                                     StatusCode(403),
@@ -647,7 +653,9 @@ impl ReaderServer {
                         );
                     }
                 }
-            });
+            }).is_err() {
+                active_cnt_err.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            }
         }
 
         Ok(())
@@ -685,10 +693,14 @@ fn read_body_capped(
 
     let mut buf = String::new();
     // `take` bounds the actual bytes read; `+1` lets us detect exceeding the declared length.
-    let _ = request
+    if request
         .as_reader()
         .take(max_bytes.saturating_add(1))
-        .read_to_string(&mut buf);
+        .read_to_string(&mut buf)
+        .is_err()
+    {
+        return Err(BodyReadError::TooLarge);
+    }
     if buf.len() as u64 > max_bytes {
         return Err(BodyReadError::TooLarge);
     }
@@ -763,7 +775,7 @@ fn auth_required(request: &tiny_http::Request, required_token: Option<&str>) -> 
 ///
 /// Defence in depth against CSRF; authentication is the primary control. `Sec-Fetch-Site` is
 /// honoured when present because it cannot be forged by a non-browser client.
-fn is_same_origin(request: &tiny_http::Request) -> bool {
+fn is_same_origin(request: &tiny_http::Request, server_port: u16) -> bool {
     if let Some(site) = header_value(request, "Sec-Fetch-Site") {
         let site = site.trim().to_ascii_lowercase();
         if site == "cross-site" || site == "same-site" {
@@ -771,22 +783,17 @@ fn is_same_origin(request: &tiny_http::Request) -> bool {
         }
     }
     if let Some(origin) = header_value(request, "Origin") {
-        return is_local_origin(&origin);
+        return is_local_origin(&origin, server_port);
     }
     if let Some(referer) = header_value(request, "Referer") {
-        return is_local_origin(&referer);
+        return is_local_origin(&referer, server_port);
     }
     // Neither header present: not a browser-initiated cross-site request (browsers always send
     // `Origin` on cross-origin POSTs). Allowed through; auth is still required.
     true
 }
 
-/// Single source of truth for the local-origin allowlist.
-///
-/// Previously duplicated in two places, and the copies had already drifted: the `/api/mcp`
-/// closure was missing the `https://[::1]` entries. It also compared raw prefixes, so a
-/// malformed authority such as `http://localhost:@evil.com` was accepted; this parses instead.
-fn is_local_origin(val: &str) -> bool {
+fn is_local_origin(val: &str, server_port: u16) -> bool {
     let val = val.trim();
     let Some((scheme, rest)) = val.split_once("://") else {
         return false;
@@ -799,10 +806,19 @@ fn is_local_origin(val: &str) -> bool {
     if authority.is_empty() {
         return false;
     }
-    let host = match authority.rsplit_once(':') {
-        Some((h, port)) if port.chars().all(|c| c.is_ascii_digit()) && !port.is_empty() => h,
-        _ => authority,
+    let (host, origin_port) = match authority.rsplit_once(':') {
+        Some((h, port)) if port.chars().all(|c| c.is_ascii_digit()) && !port.is_empty() => {
+            let p = port.parse::<u16>().ok();
+            (h, p)
+        }
+        _ => (authority, None),
     };
+    if let Some(p) = origin_port
+        && server_port != 0
+        && p != server_port
+    {
+        return false;
+    }
     // Reject userinfo tricks: `user@host` must not be accepted as `host`.
     if host.contains('@') {
         return false;
@@ -942,20 +958,21 @@ mod tests {
 
     #[test]
     fn local_origin_allowlist_rejects_lookalikes() {
-        assert!(is_local_origin("http://localhost"));
-        assert!(is_local_origin("http://localhost:8080"));
-        assert!(is_local_origin("https://127.0.0.1:9/x"));
-        assert!(is_local_origin("http://[::1]:8080"));
-        assert!(is_local_origin("https://[::1]"));
+        assert!(is_local_origin("http://localhost", 8080));
+        assert!(is_local_origin("http://localhost:8080", 8080));
+        assert!(is_local_origin("https://127.0.0.1:9/x", 9));
+        assert!(is_local_origin("http://[::1]:8080", 8080));
+        assert!(is_local_origin("https://[::1]", 8080));
 
-        // Must be rejected.
-        assert!(!is_local_origin("http://localhost.evil.com"));
-        assert!(!is_local_origin("http://evil.com"));
-        assert!(!is_local_origin("https://localhost:@evil.com"));
-        assert!(!is_local_origin("http://user@evil.com"));
-        assert!(!is_local_origin("file://localhost"));
-        assert!(!is_local_origin("localhost"));
-        assert!(!is_local_origin(""));
+        // Must be rejected (different port or non-local host).
+        assert!(!is_local_origin("http://localhost:3000", 8080));
+        assert!(!is_local_origin("http://localhost.evil.com", 8080));
+        assert!(!is_local_origin("http://evil.com", 8080));
+        assert!(!is_local_origin("https://localhost:@evil.com", 8080));
+        assert!(!is_local_origin("http://user@evil.com", 8080));
+        assert!(!is_local_origin("file://localhost", 8080));
+        assert!(!is_local_origin("localhost", 8080));
+        assert!(!is_local_origin("", 8080));
     }
 
     #[test]

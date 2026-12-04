@@ -474,7 +474,7 @@ impl RtfBook {
                             }
                         }
                         "info" | "title" | "author" | "subject" | "doccomm" | "keywords"
-                        | "fonttbl" | "colortbl" | "stylesheet" => {
+                        | "fonttbl" | "colortbl" | "stylesheet" | "footnote" => {
                             flush_run(
                                 &mut current_html,
                                 &mut current_text,
@@ -532,11 +532,11 @@ impl RtfBook {
                                     let cell_content = current_html.split_off(cell_start_idx);
                                     table_cells.push(cell_content);
                                 }
-                                current_html.push_str("<table>\n<tr>\n");
+                                current_html.push_str("<tr>\n");
                                 for cell in &table_cells {
                                     current_html.push_str(&format!("  <td>{}</td>\n", cell));
                                 }
-                                current_html.push_str("</tr>\n</table>\n");
+                                current_html.push_str("</tr>\n");
                                 table_cells.clear();
                                 in_table = false;
                             }
@@ -593,6 +593,7 @@ impl RtfBook {
             direction: PageProgressionDirection::Ltr,
             meta_properties: AHashMap::new(),
             accessibility: Default::default(),
+            ..Default::default()
         };
 
         let opf = OpfPackage {
@@ -621,6 +622,7 @@ impl RtfBook {
             font_deobfuscator: FontDeobfuscator::parse_encryption_xml(""),
             lcp_passphrase: None,
             lcp_license: None,
+            lcp_encryption: Default::default(),
             media_overlays: AHashMap::new(),
             render_cache: Default::default(),
             hydrated_cache: Default::default(),

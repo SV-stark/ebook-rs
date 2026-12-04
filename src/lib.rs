@@ -56,7 +56,7 @@ pub use mcp::run_mcp_server;
 pub use analytics::ReadingAnalytics;
 pub use annotations::{Annotation, AnnotationManager, AnnotationType};
 pub use archive::{EpubArchive, HttpRangeRequest};
-pub use book::{Book, RenderCacheKey};
+pub use book::{Book, ConversionOptions, RenderCacheKey};
 pub use cbz::CbzBook;
 pub use cfi::{Cfi, CfiDomTarget, CfiOffset, CfiPath, CfiStep};
 pub use citation::{CitationExporter, CitationStyle};

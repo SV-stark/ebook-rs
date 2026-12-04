@@ -1,4 +1,4 @@
-# 📚 EBook-RS API Reference & Complete Documentation (v0.20.0)
+# 📚 EBook-RS API Reference & Complete Documentation (v0.20.1)
  
 `ebook-rs` (v0.20.0) is a multi-format pure Rust eBook engine supporting **30 input formats and 28+ output formats** (**EPUB 2/3**, **Kobo KEPUB**, **Amazon KFX**, **MOBI**, **AZW3**, **PDB**, **FB2**, **LIT**, **CBZ**, **PDF**, **DOCX**, **ODT**, **RTF**, **PPTX**, **HTML**, **HTMLZ**, **TXT**, **TXTZ**, **Markdown**, **OEB**, **ZIP**, **TCR**, **PMLZ**, **RB**, **Typst**, **AsciiDoc**, **Org-mode**, **reStructuredText**, **LaTeX**) with **Mozilla UniFFI Mobile SDK (Swift/Kotlin)**, **Lossless EPUB 3 Optimizer & Minifier**, **CJK Vertical Writing & RTL Reflow Pagination**, **Web Audio API Karaoke Synchronization**, **Lazy Archive Streaming for Giant Files (>500MB)**, **Markdown Frontmatter, Wikilinks & Callouts**, **Model Context Protocol (MCP 2024-11-05) Server**, **Okapi BM25 RAG Relevance Scoring**, **Zero-Allocation Full-Text Search**, **PDF Two-Column Reading-Order Reflow**, **Multi-Threaded Parallel ZIP Exporting**, **CBZ Comic Pre-fetching & Manga Spread Mode**, **Native PyO3 Python Wheel Bindings**, **100% Clean-Room Amazon KFX Subsystem**, **Native AI/RAG Document Chunking**, **C FFI ABI Bindings**, **WASM Web Component Renderer**, **Embedded HTTP Reader Server & CLI**, **OPDS & Readium WebPub**, **Annotations & Reading Analytics**, **Font Deobfuscation**, **SpeechSynthesis TTS Word Synchronizer**, **Legacy Non-UTF-8 Charset Decoding**, **Automatic Language Detection**, **Pure-Rust Compressed State Caching (`flate2`/`zlib-rs`)**, **Universal 28-Format Exporter**, **Zero-Copy mmap**, **Lightweight DOM AST Tree**, **Fuzzy XML Recovery**, **CFI**, and **Readium LCP/Locator** support.
 
@@ -70,6 +70,12 @@ use ebook_rs::Book;
 
 // Auto-detects and loads any supported format from a file path (or OEB directory / .opf)
 let book = Book::from_file("sample.docx")?;
+
+// Open lazily from a file path (sections hydrated on demand)
+let lazy_book = Book::from_file_lazy("large.epub")?;
+
+// Open with Readium LCP passphrase
+let lcp_book = Book::from_file_with_passphrase("protected.epub", "user_passphrase")?;
 
 // Load from in-memory byte slice (e.g. HTTP download or WASM Uint8Array)
 let bytes: Vec<u8> = std::fs::read("sample.rtf")?;
@@ -211,12 +217,14 @@ let inlined_html = inline_stylesheet_rules(&section.raw_html);
 ```rust
 // Supply a passphrase at load time for LCP-protected books
 let book = Book::from_bytes_with_passphrase(&bytes, "title", "user_passphrase")?;
+let book = Book::from_file_with_passphrase("protected.epub", "user_passphrase")?;
 // or with optional passphrase:
 let book = Book::from_bytes_with_title_and_passphrase(&bytes, "title", Some("user_passphrase"))?;
 // or, for an already-opened archive (eager or lazy):
 let book = Book::from_archive_with_passphrase(archive, Some("user_passphrase"))?;
 let book = Book::from_archive_lazy_with_passphrase(archive, "title", Some("user_passphrase"))?;
-// passphrase and parsed license are retained via book.lcp_passphrase() / book.lcp_license()
+// Passphrase is validated up front against `key_check` & expiry; `get_resource_bytes`,
+// `load_section_lazy`, and section hydration transparently decrypt LCP + DEFLATE streams.
 ```
 
 ---
@@ -374,7 +382,11 @@ if a11y.is_accessible {
 `ebook-rs` provides full parsing and query support for EPUB 3 synchronized audio-text read-aloud overlays (`.smil`):
 
 ```rust
-// Access parsed SMIL packages
+// Access parsed SMIL packages (or look up the package for a specific spine section)
+if let Some(pkg) = book.media_overlay_for_section(0) {
+    let cue_sheet = pkg.to_karaoke_cue_sheet();
+    println!("Section 0 audio duration: {}s", cue_sheet.total_duration);
+}
 for (smil_path, pkg) in book.media_overlays() {
     // Reverse lookup: Find text node active for a given audio timestamp (in seconds)
     if let Some(text_ref) = pkg.find_text_ref_by_timestamp("audio/ch1.mp3", 8.5) {
@@ -398,11 +410,12 @@ for (smil_path, pkg) in book.media_overlays() {
 Parse and validate Readium **Lightweight Content Protection (LCP)** license files (`META-INF/license.lcpl`) and decrypt LCP-protected content:
 
 ```rust
-use ebook_rs::lcp::{LcpLicense, LcpDecryptor};
+use ebook_rs::lcp::{LcpLicense, LcpEncryptionMap, LcpDecryptor};
 
-// Parse license.lcpl JSON
+// Parse license.lcpl JSON and validate passphrase + expiry
 let lcpl_json = std::fs::read_to_string("META-INF/license.lcpl")?;
 let license = LcpLicense::parse(&lcpl_json)?;
+license.validate_passphrase("user_passphrase")?;
 
 println!("Provider: {}", license.provider);
 println!("User: {:?}", license.user.as_ref().map(|u| &u.name));
@@ -412,9 +425,15 @@ if license.is_expired("2026-12-01T00:00:00Z") {
     eprintln!("License expired!");
 }
 
-// Decrypt LCP AES-256-CBC encrypted content
+// Parse META-INF/encryption.xml for encrypted paths & <Compression Method="8"> flags
+let enc_map = LcpEncryptionMap::parse_encryption_xml(&enc_xml);
 let encrypted_bytes: Vec<u8> = std::fs::read("content/chapter1.xhtml")?;
-let decrypted = LcpDecryptor::decrypt_bytes(&encrypted_bytes, "user_passphrase", &license)?;
+let decrypted = LcpDecryptor::decrypt_resource(
+    &encrypted_bytes,
+    "user_passphrase",
+    &license,
+    enc_map.is_compressed("content/chapter1.xhtml"),
+)?;
 ```
 
 Passphrase-aware loading is also available on `Book` (see §1): `Book::from_bytes_with_passphrase`,
@@ -500,6 +519,8 @@ let literal_results = book.search("quantum");
 
 // 1b. Bounded Literal Search (enforces cap during scanning; None => 500, clamped at 5000)
 let limited_results = book.search_limited("quantum", Some(25));
+// 1c. Configurable case-sensitivity + limit:
+let exact_results = book.search_with_options("Quantum", true, Some(25));
 // Also available directly on slices of sections:
 let engine_results = ebook_rs::SearchEngine::search_limited(book.sections(), "quantum", false, Some(25));
 
@@ -877,9 +898,16 @@ Native Python extension bindings exposing `Book` and `Section` APIs directly to 
 ```python
 import ebook_rs
 
-# Open eBook or comic archive
+# Open eBook or comic archive (accepts str or pathlib.Path; raises OSError on I/O failure)
 book = ebook_rs.Book.open("sample.mobi")
 print("Title:", book.title)
+
+# Extract cover image and raw archive resources (returns (bytes, mime))
+cover = book.cover_image()
+css_bytes, css_mime = book.get_resource_bytes("OEBPS/style.css")
+
+# Concurrent-safe section reads (GIL released)
+html = book.get_section_html(0)
 
 # Enable Manga Mode & Pre-fetch adjacent pages
 book.enable_manga_mode()
@@ -921,7 +949,11 @@ use ebook_rs::UniBook;
 let unibook = UniBook::open("sample.epub".to_string())?;
 println!("Title: {}", unibook.get_title());
 
-// Perform Readium CFI searches across all chapters
+// Retrieve cover art & raw archive resources (LCP-decrypted / font-deobfuscated)
+let cover_bytes = unibook.cover_image();
+let asset_bytes = unibook.get_resource_bytes("OEBPS/style.css".to_string())?;
+
+// Perform bounded Readium CFI searches across all chapters (capped at DEFAULT_MAX_RESULTS)
 let results = unibook.search("philosophy".to_string(), false);
 
 // Paginate section with CJK vertical writing mode
@@ -1097,7 +1129,7 @@ let results = book.search("protagonist");
 Any loaded `Book` can be exported in pure Rust (zero external binaries) to **28+ formats** (29 format identifiers in `Book::supported_output_formats()`) via typed methods or dynamic format dispatch:
 
 ```rust
-use ebook_rs::Book;
+use ebook_rs::{Book, ConversionOptions};
 
 let book = Book::from_file("sample.epub")?;
 
@@ -1106,6 +1138,17 @@ for fmt in Book::supported_output_formats() {
     let bytes = book.export_format_bytes(fmt)?;
     println!("{fmt}: {} bytes", bytes.len());
 }
+
+// Export with custom ConversionOptions (metadata, cover, CSS, PDF layout, EPUB optimization):
+let opts = ConversionOptions::new()
+    .with_title("Custom Title")
+    .with_author("Author Name")
+    .with_pdf_page_size(595.0, 842.0) // A4
+    .with_pdf_margin(48.0)
+    .with_pdf_font_size(11.0)
+    .with_optimize_epub(true);
+let custom_pdf = book.export_format_bytes_with_options("pdf", &opts)?;
+let custom_epub = book.export_format_bytes_with_options("epub", &opts)?;
 
 // Or typed format exporters:
 let epub  = book.export_epub3_bytes()?;    // EPUB 3 ZIP archive
@@ -1216,6 +1259,7 @@ let hl = book.annotations_mut().create_highlight(
     Some("Key quote"),
 );
 let bm = book.annotations_mut().create_bookmark("epubcfi(/6/6!/4/2/1:0)", Some("Resume here"));
+book.annotations_mut().update(&hl.id, Some("Updated note"), Some("#80deea"));
 
 let w3c_json = book.annotations().to_w3c_json()?;
 // Or emit W3C `SpecificResource` targets with a publication/chapter `source` IRI:
@@ -1237,6 +1281,8 @@ let stats = ReadingAnalytics::analyze_text(&section.plain_text);
 println!("Words: {}, Est. minutes: {:.1}, Difficulty: {:.1}", stats.word_count, stats.reading_time_minutes, stats.difficulty_score);
 
 let footnotes = section.extract_footnotes();
+// Book-level resolver (also resolves cross-file endnotes such as `endnotes.xhtml#fn1`):
+let all_notes = book.footnotes_for_section(0);
 // Equivalent low-level helper on raw HTML:
 let footnotes_raw = parse_footnotes_from_html(&section.raw_html);
 ```
@@ -1318,14 +1364,14 @@ ReaderServer::new(book, 8080)
     .listen()?;
 ```
 
-The `ebook-rs` CLI binary exposes: `serve`, `convert`, `parse`, `search`, `locations`, `rag`, `sample`, and `mcp`.
+The `ebook-rs` CLI binary exposes: `serve`, `convert`, `validate`, `optimize`, `parse`, `search`, `locations`, `rag`, `sample`, and `mcp`.
 
 ---
 
 ## 47. WebAssembly & C FFI ABI Bindings (`WasmBook`, `ebook_rs::ffi`)
 
-- **WASM (`wasm` feature)**: `ebook_rs::WasmBook` exposes `new`, `get_metadata_json`, `get_toc_json`, `get_spine_json`, `get_section_html`, `get_tts_words_json`, `get_tts_annotated_html`, `search_json`, `cfi_to_spine_index`, `get_resource_bytes`, `get_section_analytics_json`, `paginate_section_json`, `resolve_cfi_dom_json`, `set_custom_font`, `to_rag_chunks_json`, `get_webpub_manifest_json`, `export_epub_bytes`, `enable_manga_mode`, `get_locations_json`, `to_readium_locator_json`, `get_book_progress_json`, `locator_from_progression_json`, and `WasmBook::get_custom_element_js()`.
-- **C FFI (`ebook_rs::ffi`)**: Exposes `ebook_rs_book_from_bytes`, `ebook_rs_book_free`, `ebook_rs_get_metadata_json`, `ebook_rs_get_toc_json`, `ebook_rs_get_section_html`, `ebook_rs_search_json`, `ebook_rs_to_rag_chunks_json`, `ebook_rs_get_locations_json`, `ebook_rs_to_readium_locator_json`, `ebook_rs_get_book_progress_json`, `ebook_rs_locator_from_progression_json`, and `ebook_rs_string_free`.
+- **WASM (`wasm` feature)**: `ebook_rs::WasmBook` exposes `new`, `get_metadata_json`, `get_toc_json`, `get_spine_json`, `get_section_html`, `get_tts_words_json`, `get_tts_annotated_html`, `search_json`, `cfi_to_spine_index`, `get_resource_bytes`, `get_resource_mime`, `cover_image`, `get_section_analytics_json`, `paginate_section_json`, `paginate_section_with_options_json`, `resolve_cfi_dom_json`, `set_custom_font`, `to_rag_chunks_json`, `get_webpub_manifest_json`, `export_epub_bytes`, `export_format_bytes`, `enable_manga_mode`, `get_locations_json`, `to_readium_locator_json`, `get_book_progress_json`, `locator_from_progression_json`, and `WasmBook::get_custom_element_js()`.
+- **C FFI (`ebook_rs::ffi`)**: Exposes `ebook_rs_last_error`, `ebook_rs_book_from_bytes`, `ebook_rs_book_from_file`, `ebook_rs_book_free`, `ebook_rs_section_count`, `ebook_rs_get_metadata_json`, `ebook_rs_get_toc_json`, `ebook_rs_get_section_html`, `ebook_rs_get_cover`, `ebook_rs_get_resource_bytes`, `ebook_rs_search_json`, `ebook_rs_to_rag_chunks_json`, `ebook_rs_get_locations_json`, `ebook_rs_to_readium_locator_json`, `ebook_rs_get_book_progress_json`, `ebook_rs_locator_from_progression_json`, `ebook_rs_bytes_free`, and `ebook_rs_string_free`.
 
 ---
 

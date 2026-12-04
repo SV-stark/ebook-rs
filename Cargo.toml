@@ -1,6 +1,6 @@
 [package]
 name = "ebook-rs"
-version = "0.20.0"
+version = "0.20.1"
 edition = "2024"
 rust-version = "1.88"
 authors = ["SV-Stark"]
@@ -83,7 +83,6 @@ regex = "1.13"
 compact_str = { version = "0.10", features = ["serde"] }
 ahash = { version = "0.8", features = ["serde"] }
 simdutf8 = "0.1"
-zlib-rs = "0.6"
 flate2 = { version = "1.1", features = ["zlib-rs"] }
 memchr = "2.8"
 parking_lot = "0.12"

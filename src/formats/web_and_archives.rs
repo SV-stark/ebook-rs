@@ -981,6 +981,34 @@ pub fn export_fb2_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     xml.push_str(&format!("    <id>{}</id>\n", xml_escape(doc_id)));
     xml.push_str("    <version>1.0</version>\n");
     xml.push_str("  </document-info>\n");
+    if !meta.publishers.is_empty() || meta.pub_date.is_some() || meta.identifier.is_some() {
+        xml.push_str("  <publish-info>\n");
+        if let Some(p) = meta
+            .publishers
+            .first()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            xml.push_str(&format!("    <publisher>{}</publisher>\n", xml_escape(p)));
+        }
+        if let Some(y) = meta
+            .pub_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| s.len() >= 4)
+        {
+            xml.push_str(&format!("    <year>{}</year>\n", xml_escape(&y[..4])));
+        }
+        if let Some(isbn) = meta
+            .identifier
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            xml.push_str(&format!("    <isbn>{}</isbn>\n", xml_escape(isbn)));
+        }
+        xml.push_str("  </publish-info>\n");
+    }
     xml.push_str("</description>\n<body>\n");
     xml.push_str(&body_sections_xml);
     xml.push_str("</body>\n");
@@ -1464,6 +1492,7 @@ pub fn parse_html(bytes: &[u8], title_fallback: &str) -> Result<Book, EbookError
         direction,
         meta_properties: AHashMap::new(),
         accessibility: Default::default(),
+        ..Default::default()
     };
 
     let opf = OpfPackage {
@@ -2037,6 +2066,7 @@ pub fn parse_zip_ebook(archive: &EpubArchive, title_fallback: &str) -> Result<Bo
             direction: inferred_dir,
             meta_properties: AHashMap::new(),
             accessibility: Default::default(),
+            ..Default::default()
         });
         if metadata.title.trim().is_empty() {
             metadata.title = title_fallback.to_string();
@@ -2280,6 +2310,7 @@ fn build_synthetic_book(
         font_deobfuscator: FontDeobfuscator::parse_encryption_xml(""),
         lcp_passphrase: None,
         lcp_license: None,
+        lcp_encryption: Default::default(),
         media_overlays: AHashMap::new(),
         render_cache: Default::default(),
         hydrated_cache: Default::default(),

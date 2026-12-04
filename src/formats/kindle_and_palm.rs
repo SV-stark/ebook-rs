@@ -266,8 +266,14 @@ fn export_kindle_pdb(book: &Book, is_kf8: bool) -> Result<Vec<u8>, EbookError> {
         body_html.push('\n');
     }
 
+    let merged_css = book.get_merged_stylesheet();
+    let style_block = if merged_css.trim().is_empty() {
+        String::new()
+    } else {
+        format!("<style>{}</style>", merged_css)
+    };
     let full_html = format!(
-        "<html><head><title>{}</title></head><body>\n{body_html}</body></html>",
+        "<html><head><title>{}</title>{style_block}</head><body>\n{body_html}</body></html>",
         xml_escape(title)
     );
     let html_bytes = full_html.as_bytes();
@@ -355,6 +361,14 @@ fn export_kindle_pdb(book: &Book, is_kf8: bool) -> Result<Vec<u8>, EbookError> {
     {
         exth_entries.push((103, desc.as_bytes().to_vec()));
     }
+    if let Some(ref ident) = meta.identifier
+        && !ident.trim().is_empty()
+    {
+        exth_entries.push((104, ident.trim().as_bytes().to_vec()));
+    }
+    if !meta.subjects.is_empty() {
+        exth_entries.push((105, meta.subjects.join(", ").into_bytes()));
+    }
     if let Some(cov_idx) = cover_img_idx {
         exth_entries.push((201, cov_idx.to_be_bytes().to_vec())); // CoverOffset
         exth_entries.push((203, 0u32.to_be_bytes().to_vec())); // HasFakeCover = 0
@@ -391,7 +405,15 @@ fn export_kindle_pdb(book: &Book, is_kf8: bool) -> Result<Vec<u8>, EbookError> {
     rec0[20..24].copy_from_slice(&(mobi_header_len as u32).to_be_bytes());
     rec0[24..28].copy_from_slice(&2u32.to_be_bytes()); // Mobipocket book
     rec0[28..32].copy_from_slice(&65001u32.to_be_bytes()); // UTF-8
-    rec0[32..36].copy_from_slice(&0x1234_5678u32.to_be_bytes()); // unique ID
+    let uid = meta
+        .identifier
+        .as_deref()
+        .unwrap_or(title)
+        .bytes()
+        .fold(0x811c_9dc5u32, |acc, b| {
+            acc.wrapping_mul(0x0100_0193) ^ (b as u32)
+        });
+    rec0[32..36].copy_from_slice(&uid.to_be_bytes()); // unique ID
     let ver: u32 = if is_kf8 { 8 } else { 6 };
     rec0[36..40].copy_from_slice(&ver.to_be_bytes());
     for off in (40..80).step_by(4) {
@@ -403,7 +425,18 @@ fn export_kindle_pdb(book: &Book, is_kf8: bool) -> Result<Vec<u8>, EbookError> {
     let title_bytes = title.as_bytes();
     rec0[84..88].copy_from_slice(&full_name_offset.to_be_bytes());
     rec0[88..92].copy_from_slice(&(title_bytes.len() as u32).to_be_bytes());
-    rec0[92..96].copy_from_slice(&9u32.to_be_bytes()); // English locale
+    let locale_code: u32 = match lang.to_ascii_lowercase().split('-').next().unwrap_or("en") {
+        "de" => 7,
+        "fr" => 12,
+        "es" => 10,
+        "it" => 16,
+        "ja" => 17,
+        "zh" => 4,
+        "pt" => 22,
+        "ru" => 25,
+        _ => 9,
+    };
+    rec0[92..96].copy_from_slice(&locale_code.to_be_bytes()); // locale
     rec0[104..108].copy_from_slice(&ver.to_be_bytes()); // min version
     let img_idx_val: u32 = if has_images {
         first_image_idx as u32
