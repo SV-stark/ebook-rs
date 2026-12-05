@@ -25,6 +25,8 @@ pub struct ReaderServer {
     /// Root directory that filesystem-touching MCP tools are confined to. `None` disables those
     /// tools entirely.
     sandbox_root: Option<std::path::PathBuf>,
+    /// Optional custom MCP tool registry exposed via `/api/mcp`.
+    mcp_registry: Option<Arc<crate::mcp::McpToolRegistry>>,
 }
 
 impl ReaderServer {
@@ -34,6 +36,7 @@ impl ReaderServer {
             port,
             auth_token: None,
             sandbox_root: None,
+            mcp_registry: None,
         }
     }
 
@@ -78,6 +81,13 @@ impl ReaderServer {
         self
     }
 
+    /// Attach a custom [`crate::mcp::McpToolRegistry`] to the `/api/mcp` endpoint.
+    #[must_use]
+    pub fn with_mcp_registry(mut self, registry: Arc<crate::mcp::McpToolRegistry>) -> Self {
+        self.mcp_registry = Some(registry);
+        self
+    }
+
     /// Start listening and serving incoming HTTP requests.
     /// P6 & B7 Fix: Thread-pool request dispatching with rwlock poison protection.
     pub fn listen(&self) -> Result<(), String> {
@@ -107,6 +117,7 @@ impl ReaderServer {
         let active_threads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let server_auth_token = self.auth_token.clone();
         let sandbox_root = self.sandbox_root.clone();
+        let mcp_registry = self.mcp_registry.clone();
 
         for mut request in server.incoming_requests() {
             // Refuse new work once the pool is saturated, before spawning anything.
@@ -124,6 +135,7 @@ impl ReaderServer {
             let active_cnt = Arc::clone(&active_threads);
             let auth_tok = server_auth_token.clone();
             let sandbox = sandbox_root.clone();
+            let registry = mcp_registry.clone();
             let server_port = self.port;
 
             active_cnt.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -271,7 +283,11 @@ impl ReaderServer {
                         match serde_json::from_str::<crate::mcp::JsonRpcRequest>(&body) {
                             Ok(mcp_req) => {
                                 if let Some(resp_val) =
-                                    crate::mcp::process_mcp_request(&mcp_req, sandbox.as_deref())
+                                    crate::mcp::process_mcp_request_with_registry(
+                                        &mcp_req,
+                                        sandbox.as_deref(),
+                                        registry.as_deref(),
+                                    )
                                 {
                                     let json_resp = serde_json::to_string(&resp_val)
                                         .unwrap_or_else(|_| {

@@ -1186,14 +1186,15 @@ Python (`PyO3`) and `UniBook` (UniFFI) bindings also expose `export_format_bytes
 
 ---
 
-## 38. MCP Server (`convert_ebook`, `export_ebook_text`, & Tools/Prompts)
+## 38. MCP Server (`convert_ebook`, `export_ebook_text`, `McpToolRegistry`, & Tools/Prompts)
 
-The built-in Model Context Protocol server (`src/mcp.rs`, protocol `2024-11-05`, feature `mcp`) exposes tools, resources, and prompts for AI agents (with filesystem tools strictly confined to `--sandbox-root`):
+The built-in Model Context Protocol server (`src/mcp.rs`, protocol `2024-11-05`, feature `mcp`) exposes 17 built-in tools, resources, prompts, and a programmatic `McpToolRegistry` for AI agents (with filesystem tools strictly confined to `--sandbox-root`):
 
-- **Tools**:
-  - `get_metadata`, `get_toc`, `read_section`, `search_book`, `chunk_book_for_rag` (with optional Okapi `query_rank` BM25 scoring), `validate_epub`.
-  - `convert_ebook`: Converts any supported input eBook or OEB directory to `.epub`, `.kepub`, `.kepub.epub`, `.kfx`, `.mobi`, `.azw3`, `.pdb`, `.pdf`, `.fb2`, `.html`, `.htmlz`, `.txt`, `.txtz`, `.md`, `.oeb`, `.zip`, `.tcr`, `.docx`, `.odt`, `.rtf`, `.pptx`, `.pmlz`, `.rb`, `.typ`, `.typst`, `.adoc`, `.org`, `.rst`, `.tex`, or RAG `.json`.
+- **Built-in Tools**:
+  - `get_metadata`, `get_toc`, `read_section`, `search_book` (supports `case_sensitive`), `search_book_regex`, `chunk_book_for_rag` (with optional Okapi `query_rank` BM25 scoring), `validate_epub`, `list_ebooks`, `get_footnotes`, `get_analytics`, `get_reading_progress`, `get_citations`, `extract_code_blocks`, `optimize_epub`, `get_webpub_manifest`.
+  - `convert_ebook`: Converts any supported input eBook or OEB directory to `.epub`, `.kepub`, `.kepub.epub`, `.kfx`, `.mobi`, `.azw3`, `.pdb`, `.pdf`, `.fb2`, `.html`, `.htmlz`, `.txt`, `.txtz`, `.md`, `.oeb`, `.zip`, `.tcr`, `.docx`, `.odt`, `.rtf`, `.pptx`, `.pmlz`, `.rb`, `.typ`, `.typst`, `.adoc`, `.org`, `.rst`, `.tex`, or RAG `.json` (with optional `title`, `author`, `extra_css`, `optimize_epub`, `pdf_font_size`, and `pdf_margin` `ConversionOptions` overrides).
   - `export_ebook_text`: Renders any supported eBook directly to inline UTF-8 `md`, `txt`, `html`, `fb2`, `typst`, `adoc`, `org`, `rst`, or `tex` without writing a file (supports optional `max_chars`, default `100_000`).
+- **Custom Tool Extensibility (`McpToolRegistry`)**: Register custom tools via `McpToolRegistry::register(name, description, input_schema, handler)` and pass `Arc<McpToolRegistry>` to `run_mcp_server_with_registry`, `process_mcp_request_with_registry`, or `ReaderServer::with_mcp_registry`. Custom tools appear in `tools/list` and override built-in tools on name collision.
 - **Resources**: `ebook://info` (reports `version`, `supported_input_formats`, `supported_output_formats`, and `features`), `ebook://{path}/metadata`, `ebook://{path}/toc`.
 - **Prompts**: `summarize_book`, `extract_entities`, `generate_study_guide`.
 

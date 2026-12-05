@@ -51,7 +51,10 @@ pub mod server;
 #[cfg(feature = "server")]
 pub mod web_ui;
 
-pub use mcp::run_mcp_server;
+pub use mcp::{
+    McpTool, McpToolHandler, McpToolRegistry, process_mcp_request,
+    process_mcp_request_with_registry, run_mcp_server, run_mcp_server_with_registry,
+};
 
 pub use analytics::ReadingAnalytics;
 pub use annotations::{Annotation, AnnotationManager, AnnotationType};
