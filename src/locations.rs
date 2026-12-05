@@ -261,4 +261,64 @@ impl Locations {
         }
         self.entries.last().map(|e| (e.spine_index, e.char_end))
     }
+
+    /// Compute Adobe Digital Editions (ADE) 1024-byte synthetic page entries from section byte lengths.
+    ///
+    /// Per ADE convention, each spine section occupies `ceil(bytes / 1024).max(1)` pages.
+    pub fn ade_pages_from_section_bytes(section_byte_lens: &[usize]) -> Vec<AdePageEntry> {
+        let mut pages = Vec::new();
+        let mut page_num = 1usize;
+        for (spine_index, &byte_len) in section_byte_lens.iter().enumerate() {
+            if byte_len == 0 {
+                pages.push(AdePageEntry {
+                    page: page_num,
+                    spine_index,
+                    byte_start: 0,
+                    byte_end: 0,
+                });
+                page_num += 1;
+                continue;
+            }
+            let mut start = 0usize;
+            while start < byte_len {
+                let end = (start + 1024).min(byte_len);
+                pages.push(AdePageEntry {
+                    page: page_num,
+                    spine_index,
+                    byte_start: start,
+                    byte_end: end,
+                });
+                page_num += 1;
+                start = end;
+            }
+        }
+        pages
+    }
+
+    /// Resolve the 1-based ADE synthetic page number for a `(spine_index, byte_offset)` position.
+    pub fn ade_page_for_position(
+        pages: &[AdePageEntry],
+        spine_index: usize,
+        byte_offset: usize,
+    ) -> Option<usize> {
+        let mut last_for_spine = None;
+        for entry in pages {
+            if entry.spine_index == spine_index {
+                last_for_spine = Some(entry.page);
+                if byte_offset >= entry.byte_start && byte_offset < entry.byte_end.max(1) {
+                    return Some(entry.page);
+                }
+            }
+        }
+        last_for_spine
+    }
+}
+
+/// Adobe Digital Editions (ADE) 1024-byte synthetic page entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdePageEntry {
+    pub page: usize,
+    pub spine_index: usize,
+    pub byte_start: usize,
+    pub byte_end: usize,
 }

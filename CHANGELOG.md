@@ -5,6 +5,38 @@ All notable changes to `ebook-rs` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-05
+
+### Added
+
+- **MCP Extensibility & 10 New Built-in Tools (`src/mcp.rs`, `src/server.rs`, `src/lib.rs`)**:
+  - Added `McpTool`, `McpToolHandler`, `McpToolRegistry`, `process_mcp_request_with_registry`, `run_mcp_server_with_registry`, and `ReaderServer::with_mcp_registry` for registering custom MCP tools and overriding built-ins.
+  - Added 10 sandboxed built-in MCP tools (`list_ebooks`, `search_book_regex`, `get_footnotes`, `get_analytics`, `get_reading_progress`, `get_citations`, `extract_code_blocks`, `optimize_epub`, `get_webpub_manifest`, `get_xray`) and enhanced `search_book` (`case_sensitive`) and `convert_ebook` (`ConversionOptions` overrides).
+- **CFI Range Algebra & ADE Synthetic Pages (`src/cfi.rs`, `src/locations.rs`, `src/book.rs`)**:
+  - Added `Cfi::from_range`, `Cfi::from_spine_range`, `Cfi::from_plain_text_offset`, `Cfi::is_range`, `Cfi::start_cfi`, `Cfi::end_cfi`, `Cfi::contains`, `Cfi::overlaps`, `Cfi::compare_paths`, and `Cfi::sort_slice`.
+  - Added `AdePageEntry`, `Locations::ade_pages_from_section_bytes`, `Locations::ade_page_for_position`, `Book::ade_page_map`, and `Book::ade_page_count`.
+- **Hostile-EPUB Sanitizer, Dark-Mode Contrast & MathML/SVG Preservation (`src/sanitizer.rs`, `src/book.rs`)**:
+  - Added `ThemeMode`, `TypographySettings`, `SanitizeOptions`, `sanitize_xhtml`, `remap_css_colors_for_theme`, `transform_bionic_reading`, `generate_readium_css`, `render_section_for_reader`, and `Book::render_sanitized_section`, stripping XSS/trackers while preserving `<math>` and `<svg>` subtrees and attributes.
+- **Offline X-Ray & Dictionary Providers (`src/xray.rs`, `src/dictionary.rs`, `src/book.rs`)**:
+  - Added `XRayExtractor::extract` and `Book::build_xray` for recurring entity extraction with CFI mentions.
+  - Added `DictionaryProvider`, `DictionaryRegistry`, `StarDictProvider` (`.ifo`/`.idx`/`.dict`/`.dict.dz`), `FreeDictProvider` (TEI XML), `MDictProvider::parse_header` (`.mdx` UTF-16LE header), and `CallbackDictionaryProvider`.
+- **Extensible Transform Pipeline & Two-Pass PDF Upgrade (`src/pipeline.rs`, `src/book.rs`, `src/formats/pdf_tex_pptx.rs`)**:
+  - Added `BookTransform`, `TransformPipeline`, `SmartTypographyTransform`, `RegexReplaceTransform`, `StripEmptyParagraphsTransform`, `SanitizeTransform`, `AutoCoverTransform`, and `Book::export_format_bytes_with_pipeline`.
+  - Upgraded PDF export with two-pass pagination, multi-chapter Table of Contents with page numbers, running headers/footers, widow/orphan control, and `<table>` rendering.
+- **Browser Reader Web Component & Compliance Docs (`src/wasm.rs`, `packages/reader/`, `tests/epub3_compliance_and_bench.rs`, `docs/BENCHMARKS_AND_COMPLIANCE.md`)**:
+  - Added `@svstark/ebook-rs-reader` (`<ebook-view>` + SVG `Overlayer`), new `WasmBook` methods/CFI helpers, `.github/workflows/npm.yml` publishing step, and integration compliance tests.
+- **Production Reader Backend Foundation (`src/pool.rs`, `src/library.rs`, `src/sync.rs`, `src/opds.rs`, `tests/backend_foundation_tests.rs`)**:
+  - Added `BookPool` (thread-safe LRU + byte-budget + idle-TTL `Arc<Book>` cache) and `ByteSource` (`MemoryByteSource`, `FileByteSource`, `CallbackByteSource`, `read_zip_central_directory`) for S3/R2/GCS range streaming.
+  - Added `LibraryIndex` (incremental directory scanning, `BookFingerprint` duplicate detection, multi-book inverted search, gzip persistence).
+  - Added `SyncState` (commutative LWW CRDT merge for reading positions, tombstoned annotations, reading sessions, delta sync) and `KoreaderProgress` adapter.
+  - Added OPDS 1.2 Atom XML (`OpdsFeed::to_atom_xml`), OPDS 2.0 JSON (`OpdsFeed::to_opds2_json`), and `OpdsFeed::from_library_index` server feed builders.
+
+### Changed
+
+- **Documentation & Version Alignment (`API.md`, `README.md`, `docs/MCP_SERVER.md`, `docs/BENCHMARKS_AND_COMPLIANCE.md`)**:
+  - Updated `API.md` (Sections 38, 43, 46, 47, and new Sections 49–57), `README.md` (Feature Parity Matrix and Architecture Overview), `docs/MCP_SERVER.md`, and `docs/BENCHMARKS_AND_COMPLIANCE.md` for `v0.21.0`.
+  - Aligned package versions to `0.21.0` across `Cargo.toml`, `pyproject.toml`, and `packages/reader/package.json`.
+
 ## [0.20.1] - 2026-12-05
 
 ### Added

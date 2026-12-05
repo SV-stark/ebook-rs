@@ -1,0 +1,39 @@
+{
+  "name": "@svstark/ebook-rs-reader",
+  "version": "0.21.0",
+  "description": "Drop-in Web Component (<ebook-view>) and SVG Overlayer powered by ebook-rs WASM — supports EPUB, KFX, MOBI, AZW3, FB2, PDF, DOCX, MathML, SVG, Readium Locators, and offline X-Ray.",
+  "type": "module",
+  "main": "./src/index.js",
+  "module": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js"
+    }
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "keywords": [
+    "ebook",
+    "epub",
+    "reader",
+    "web-component",
+    "wasm",
+    "cfi",
+    "readium",
+    "kfx",
+    "mobi"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SV-stark/ebook-rs.git",
+    "directory": "packages/reader"
+  },
+  "peerDependencies": {
+    "@svstark/ebook-rs": ">=0.20.0"
+  }
+}

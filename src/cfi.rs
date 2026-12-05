@@ -169,29 +169,154 @@ impl Cfi {
         }
     }
 
-    /// Compare two CFIs step-by-step along their path steps, then by terminal offset.
-    pub fn compare(&self, other: &Self) -> std::cmp::Ordering {
-        for (a, b) in self.path.steps.iter().zip(other.path.steps.iter()) {
-            let ord = a.index.cmp(&b.index);
+    /// Create a canonical Range CFI from two point CFIs (`epubcfi(<parent>,<start>,<end>)`).
+    pub fn from_range(start: &Cfi, end: &Cfi) -> Result<Self, String> {
+        let s_path = start.range_start.as_ref().unwrap_or(&start.path);
+        let e_path = end.range_end.as_ref().unwrap_or(&end.path);
+        let (s, e) = if Self::compare_paths(s_path, e_path) == std::cmp::Ordering::Greater {
+            (e_path.clone(), s_path.clone())
+        } else {
+            (s_path.clone(), e_path.clone())
+        };
+
+        let mut common_len = 0usize;
+        for (a, b) in s.steps.iter().zip(e.steps.iter()) {
+            if a.index == b.index && a.indirection == b.indirection {
+                common_len += 1;
+            } else {
+                break;
+            }
+        }
+        if common_len == 0 {
+            return Err("Start and end CFIs share no common ancestor steps".to_string());
+        }
+
+        let parent_path = CfiPath {
+            steps: s.steps[..common_len].to_vec(),
+            offset: None,
+        };
+        let rel_start = CfiPath {
+            steps: s.steps[common_len..].to_vec(),
+            offset: s.offset.clone(),
+        };
+        let rel_end = CfiPath {
+            steps: e.steps[common_len..].to_vec(),
+            offset: e.offset.clone(),
+        };
+        let raw = format!(
+            "epubcfi({},{},{})",
+            format_path(&parent_path),
+            format_path(&rel_start),
+            format_path(&rel_end)
+        );
+        Ok(Self {
+            raw,
+            path: s.clone(),
+            range_start: Some(s),
+            range_end: Some(e),
+        })
+    }
+
+    /// Helper constructor: Create a range CFI pointing to a spine index and character span.
+    pub fn from_spine_range(
+        spine_index: usize,
+        element_id: Option<&str>,
+        start_offset: usize,
+        end_offset: usize,
+    ) -> Self {
+        let start = Self::from_spine_index(spine_index, element_id, start_offset);
+        let end = Self::from_spine_index(spine_index, element_id, end_offset);
+        Self::from_range(&start, &end).unwrap_or(start)
+    }
+
+    /// Map a plain-text character offset in an HTML section back to a canonical CFI.
+    pub fn from_plain_text_offset(spine_index: usize, html: &str, char_offset: usize) -> Self {
+        let plain_len = crate::section::extract_plain_text(html).chars().count();
+        Self::from_spine_index(spine_index, None, char_offset.min(plain_len))
+    }
+
+    /// Returns `true` if this CFI represents a range rather than a single point.
+    pub fn is_range(&self) -> bool {
+        self.range_start.is_some() && self.range_end.is_some()
+    }
+
+    /// Return the start endpoint as a point CFI.
+    pub fn start_cfi(&self) -> Self {
+        let p = self.range_start.as_ref().unwrap_or(&self.path).clone();
+        let raw = format!("epubcfi({})", format_path(&p));
+        Self {
+            raw,
+            path: p,
+            range_start: None,
+            range_end: None,
+        }
+    }
+
+    /// Return the end endpoint as a point CFI.
+    pub fn end_cfi(&self) -> Self {
+        let p = self.range_end.as_ref().unwrap_or(&self.path).clone();
+        let raw = format!("epubcfi({})", format_path(&p));
+        Self {
+            raw,
+            path: p,
+            range_start: None,
+            range_end: None,
+        }
+    }
+
+    /// Compare two [`CfiPath`] values step-by-step, then by terminal offset.
+    pub fn compare_paths(a: &CfiPath, b: &CfiPath) -> std::cmp::Ordering {
+        for (sa, sb) in a.steps.iter().zip(b.steps.iter()) {
+            let ord = sa.index.cmp(&sb.index);
             if ord != std::cmp::Ordering::Equal {
                 return ord;
             }
         }
-        let len_ord = self.path.steps.len().cmp(&other.path.steps.len());
+        let len_ord = a.steps.len().cmp(&b.steps.len());
         if len_ord != std::cmp::Ordering::Equal {
             return len_ord;
         }
-        match (&self.path.offset, &other.path.offset) {
+        match (&a.offset, &b.offset) {
             (None, None) => std::cmp::Ordering::Equal,
             (None, Some(_)) => std::cmp::Ordering::Less,
             (Some(_), None) => std::cmp::Ordering::Greater,
-            (Some(CfiOffset::Character(a)), Some(CfiOffset::Character(b))) => a.cmp(b),
-            (Some(CfiOffset::Temporal(a)), Some(CfiOffset::Temporal(b))) => a.total_cmp(b),
+            (Some(CfiOffset::Character(ca)), Some(CfiOffset::Character(cb))) => ca.cmp(cb),
+            (Some(CfiOffset::Temporal(ta)), Some(CfiOffset::Temporal(tb))) => ta.total_cmp(tb),
             (Some(CfiOffset::Spatial(x1, y1)), Some(CfiOffset::Spatial(x2, y2))) => {
                 x1.total_cmp(x2).then_with(|| y1.total_cmp(y2))
             }
-            (Some(a), Some(b)) => offset_kind_rank(a).cmp(&offset_kind_rank(b)),
+            (Some(oa), Some(ob)) => offset_kind_rank(oa).cmp(&offset_kind_rank(ob)),
         }
+    }
+
+    /// Sort a slice of CFIs in canonical reading order.
+    pub fn sort_slice(cfis: &mut [Cfi]) {
+        cfis.sort_by(|a, b| a.compare(b));
+    }
+
+    /// Returns `true` if `other` lies completely within `self` (for range CFIs, `[start, end]`).
+    pub fn contains(&self, other: &Cfi) -> bool {
+        let a_start = self.range_start.as_ref().unwrap_or(&self.path);
+        let a_end = self.range_end.as_ref().unwrap_or(&self.path);
+        let b_start = other.range_start.as_ref().unwrap_or(&other.path);
+        let b_end = other.range_end.as_ref().unwrap_or(&other.path);
+        Self::compare_paths(a_start, b_start) != std::cmp::Ordering::Greater
+            && Self::compare_paths(a_end, b_end) != std::cmp::Ordering::Less
+    }
+
+    /// Returns `true` if `self` and `other` intersect (share any point or span).
+    pub fn overlaps(&self, other: &Cfi) -> bool {
+        let a_start = self.range_start.as_ref().unwrap_or(&self.path);
+        let a_end = self.range_end.as_ref().unwrap_or(&self.path);
+        let b_start = other.range_start.as_ref().unwrap_or(&other.path);
+        let b_end = other.range_end.as_ref().unwrap_or(&other.path);
+        Self::compare_paths(a_start, b_end) != std::cmp::Ordering::Greater
+            && Self::compare_paths(b_start, a_end) != std::cmp::Ordering::Greater
+    }
+
+    /// Compare two CFIs step-by-step along their path steps, then by terminal offset.
+    pub fn compare(&self, other: &Self) -> std::cmp::Ordering {
+        Self::compare_paths(&self.path, &other.path)
     }
 
     /// Resolve IDPF element steps and assertion IDs into CSS DOM selectors and target element IDs (F1 Fix).
@@ -266,6 +391,34 @@ impl Cfi {
     /// Convert back to formatted `epubcfi(...)` string.
     pub fn to_cfi_string(&self) -> String {
         if let (Some(start), Some(end)) = (&self.range_start, &self.range_end) {
+            let mut common_len = 0usize;
+            for (a, b) in start.steps.iter().zip(end.steps.iter()) {
+                if a.index == b.index && a.indirection == b.indirection {
+                    common_len += 1;
+                } else {
+                    break;
+                }
+            }
+            if common_len > 0 {
+                let parent = CfiPath {
+                    steps: start.steps[..common_len].to_vec(),
+                    offset: None,
+                };
+                let rel_start = CfiPath {
+                    steps: start.steps[common_len..].to_vec(),
+                    offset: start.offset.clone(),
+                };
+                let rel_end = CfiPath {
+                    steps: end.steps[common_len..].to_vec(),
+                    offset: end.offset.clone(),
+                };
+                return format!(
+                    "epubcfi({},{},{})",
+                    format_path(&parent),
+                    format_path(&rel_start),
+                    format_path(&rel_end)
+                );
+            }
             format!(
                 "epubcfi({},{},{})",
                 format_path(&self.path),

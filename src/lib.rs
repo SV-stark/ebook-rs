@@ -6,6 +6,7 @@ pub mod cbz;
 pub mod cfi;
 pub mod citation;
 pub mod deobfuscate;
+pub mod dictionary;
 pub mod docx;
 pub mod dom;
 pub mod error;
@@ -17,6 +18,7 @@ pub mod formats;
 pub mod kfx;
 pub mod layout;
 pub mod lcp;
+pub mod library;
 pub mod lit;
 pub mod locations;
 pub mod mcp;
@@ -31,20 +33,25 @@ pub mod opf;
 pub mod optimizer;
 pub mod paginator;
 pub mod pdf;
+pub mod pipeline;
+pub mod pool;
 #[cfg(feature = "python")]
 pub mod python;
 pub mod rag;
 pub mod rtf;
 pub mod sample_builder;
+pub mod sanitizer;
 pub mod search;
 pub mod section;
 pub mod stream_zip;
+pub mod sync;
 pub mod treesitter;
 pub mod txt;
 pub mod uniffi_api;
 pub mod validator;
 pub mod wasm;
 pub mod webpub;
+pub mod xray;
 
 #[cfg(feature = "server")]
 pub mod server;
@@ -64,6 +71,10 @@ pub use cbz::CbzBook;
 pub use cfi::{Cfi, CfiDomTarget, CfiOffset, CfiPath, CfiStep};
 pub use citation::{CitationExporter, CitationStyle};
 pub use deobfuscate::FontDeobfuscator;
+pub use dictionary::{
+    CallbackDictionaryProvider, DictionaryEntry, DictionaryProvider, DictionaryRegistry,
+    FreeDictProvider, MDictHeader, MDictProvider, StarDictProvider,
+};
 pub use docx::DocxBook;
 pub use dom::{
     DomNode, EbookDomTree, decode_bytes_with_encoding, decode_html_entities,
@@ -79,8 +90,11 @@ pub use layout::{
     Theme, ViewportManagerConfig, WritingMode,
 };
 pub use lcp::{LcpDecryptor, LcpLicense, LcpRights, LcpUser};
+pub use library::{LibraryBookEntry, LibraryIndex, LibraryScanReport, LibrarySearchHit};
 pub use lit::LitBook;
-pub use locations::{BookProgress, LocationEntry, Locations, LocatorLocations, ReadiumLocator};
+pub use locations::{
+    AdePageEntry, BookProgress, LocationEntry, Locations, LocatorLocations, ReadiumLocator,
+};
 pub use media_overlay::{
     MediaOverlayPackage, MediaOverlayParallel, MediaOverlaySequence, SmilAudioClip, SmilClock,
     SmilTextRef,
@@ -96,12 +110,26 @@ pub use opds::{OpdsEntry, OpdsFeed, OpdsLink};
 pub use optimizer::{EpubOptimizer, EpubOptimizerOptions, OptimizationReport};
 pub use paginator::{PageRange, ReflowPaginator, SectionPageMap};
 pub use pdf::PdfBook;
+pub use pipeline::{
+    AutoCoverTransform, BookTransform, RegexReplaceTransform, SanitizeTransform,
+    SmartTypographyTransform, StripEmptyParagraphsTransform, TransformPipeline,
+};
+pub use pool::{
+    BookPool, BookPoolConfig, BookPoolStats, ByteSource, CallbackByteSource, FileByteSource,
+    MemoryByteSource, read_zip_central_directory,
+};
 pub use rag::{RagChunk, RagChunkConfig, RagChunker};
 pub use rtf::RtfBook;
 pub use sample_builder::generate_sample_epub;
+pub use sanitizer::{
+    SanitizeOptions, ThemeMode, TypographySettings, generate_readium_css,
+    remap_css_colors_for_theme, render_section_for_reader, sanitize_xhtml,
+    transform_bionic_reading,
+};
 pub use search::{SearchEngine, SearchResult};
 pub use section::{Section, TtsWordToken, inline_stylesheet_rules};
 pub use stream_zip::{ZipEntryLocation, ZipHeaderReader};
+pub use sync::{KoreaderProgress, ReadingPosition, ReadingSession, SyncState, SyncedAnnotation};
 pub use treesitter::{ExtractedCodeBlock, SyntaxHighlightEngine, SyntaxNodeInfo, TreeSitterEngine};
 pub use txt::TxtBook;
 pub use uniffi_api::{UniBook, UniSearchResult, UniSectionSummary};
@@ -109,6 +137,7 @@ pub use validator::{
     EpubValidator, UniversalEpub3Exporter, ValidationError, ValidationReport, ValidationSeverity,
 };
 pub use webpub::{WebpubLink, WebpubManifest, WebpubMetadata};
+pub use xray::{XRayEntity, XRayExtractor, XRayIndex, XRayMention};
 
 #[cfg(feature = "server")]
 pub use server::ReaderServer;

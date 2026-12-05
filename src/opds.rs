@@ -353,3 +353,246 @@ fn parse_xml_links<'a>(node: &roxmltree::Node<'a, 'a>) -> Vec<OpdsLink> {
     }
     links
 }
+
+impl OpdsFeed {
+    /// Render this feed as an OPDS 1.2 Atom XML document.
+    pub fn to_atom_xml(&self) -> String {
+        use crate::dom::xml_escape;
+        let mut out = String::from(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <feed xmlns=\"http://www.w3.org/2005/Atom\" xmlns:opds=\"http://opds-spec.org/2010/catalog\">\n",
+        );
+        out.push_str(&format!("  <id>{}</id>\n", xml_escape(&self.id)));
+        out.push_str(&format!("  <title>{}</title>\n", xml_escape(&self.title)));
+        if let Some(ref u) = self.updated {
+            out.push_str(&format!("  <updated>{}</updated>\n", xml_escape(u)));
+        }
+        if let Some(ref ic) = self.icon {
+            out.push_str(&format!("  <icon>{}</icon>\n", xml_escape(ic)));
+        }
+        for l in &self.links {
+            let title_attr = l
+                .title
+                .as_deref()
+                .map(|t| format!(" title=\"{}\"", xml_escape(t)))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "  <link rel=\"{}\" href=\"{}\" type=\"{}\"{title_attr}/>\n",
+                xml_escape(&l.rel),
+                xml_escape(&l.href),
+                xml_escape(&l.media_type)
+            ));
+        }
+        for e in &self.entries {
+            out.push_str("  <entry>\n");
+            out.push_str(&format!("    <id>{}</id>\n", xml_escape(&e.id)));
+            out.push_str(&format!("    <title>{}</title>\n", xml_escape(&e.title)));
+            for a in &e.authors {
+                out.push_str(&format!(
+                    "    <author><name>{}</name></author>\n",
+                    xml_escape(a)
+                ));
+            }
+            if let Some(ref s) = e.summary {
+                out.push_str(&format!("    <summary>{}</summary>\n", xml_escape(s)));
+            }
+            if let Some(ref p) = e.published {
+                out.push_str(&format!("    <published>{}</published>\n", xml_escape(p)));
+            }
+            if let Some(ref u) = e.updated {
+                out.push_str(&format!("    <updated>{}</updated>\n", xml_escape(u)));
+            }
+            for l in &e.links {
+                let title_attr = l
+                    .title
+                    .as_deref()
+                    .map(|t| format!(" title=\"{}\"", xml_escape(t)))
+                    .unwrap_or_default();
+                out.push_str(&format!(
+                    "    <link rel=\"{}\" href=\"{}\" type=\"{}\"{title_attr}/>\n",
+                    xml_escape(&l.rel),
+                    xml_escape(&l.href),
+                    xml_escape(&l.media_type)
+                ));
+            }
+            out.push_str("  </entry>\n");
+        }
+        out.push_str("</feed>\n");
+        out
+    }
+
+    /// Render this feed as an OPDS 2.0 JSON catalog.
+    pub fn to_opds2_json(&self) -> Result<String, crate::error::EbookError> {
+        let links: Vec<serde_json::Value> = self
+            .links
+            .iter()
+            .map(|l| {
+                let mut obj = serde_json::json!({
+                    "rel": l.rel,
+                    "href": l.href,
+                    "type": l.media_type,
+                });
+                if let Some(ref t) = l.title {
+                    obj["title"] = serde_json::json!(t);
+                }
+                obj
+            })
+            .collect();
+
+        let publications: Vec<serde_json::Value> = self
+            .entries
+            .iter()
+            .map(|e| {
+                let mut meta = serde_json::json!({
+                    "identifier": e.id,
+                    "title": e.title,
+                    "author": e.authors,
+                });
+                if let Some(ref s) = e.summary {
+                    meta["description"] = serde_json::json!(s);
+                }
+                if let Some(ref p) = e.published {
+                    meta["published"] = serde_json::json!(p);
+                }
+                if let Some(ref u) = e.updated {
+                    meta["modified"] = serde_json::json!(u);
+                }
+                let mut pub_links = Vec::new();
+                let mut images = Vec::new();
+                for l in &e.links {
+                    let mut obj = serde_json::json!({
+                        "rel": l.rel,
+                        "href": l.href,
+                        "type": l.media_type,
+                    });
+                    if let Some(ref t) = l.title {
+                        obj["title"] = serde_json::json!(t);
+                    }
+                    if l.rel.contains("image") {
+                        images.push(obj);
+                    } else {
+                        pub_links.push(obj);
+                    }
+                }
+                serde_json::json!({
+                    "metadata": meta,
+                    "links": pub_links,
+                    "images": images,
+                })
+            })
+            .collect();
+
+        let mut root_meta = serde_json::json!({
+            "identifier": self.id,
+            "title": self.title,
+        });
+        if let Some(ref u) = self.updated {
+            root_meta["modified"] = serde_json::json!(u);
+        }
+
+        let feed = serde_json::json!({
+            "metadata": root_meta,
+            "links": links,
+            "publications": publications,
+        });
+        serde_json::to_string_pretty(&feed)
+            .map_err(|e| crate::error::EbookError::Custom(format!("OPDS 2.0 JSON error: {e}")))
+    }
+
+    /// Build a paginated OPDS catalog feed directly from a [`crate::library::LibraryIndex`].
+    pub fn from_library_index(
+        index: &crate::library::LibraryIndex,
+        feed_id: impl Into<String>,
+        title: impl Into<String>,
+        base_url: &str,
+        page: usize,
+        per_page: usize,
+    ) -> Self {
+        let base = base_url.trim_end_matches('/');
+        let page = page.max(1);
+        let per_page = per_page.clamp(1, 500);
+
+        let mut all_books: Vec<&crate::library::LibraryBookEntry> = index.books().collect();
+        all_books.sort_by(|a, b| {
+            a.title
+                .cmp(&b.title)
+                .then_with(|| a.book_id.cmp(&b.book_id))
+        });
+
+        let total = all_books.len();
+        let start = (page - 1).saturating_mul(per_page);
+        let slice = if start < total {
+            &all_books[start..(start + per_page).min(total)]
+        } else {
+            &[]
+        };
+
+        let mut feed_links = vec![OpdsLink {
+            rel: "self".to_string(),
+            href: format!("{base}/opds?page={page}&per_page={per_page}"),
+            media_type: "application/atom+xml;profile=opds-catalog;kind=acquisition".to_string(),
+            title: None,
+        }];
+        if page > 1 {
+            feed_links.push(OpdsLink {
+                rel: "previous".to_string(),
+                href: format!("{base}/opds?page={}&per_page={per_page}", page - 1),
+                media_type: "application/atom+xml;profile=opds-catalog;kind=acquisition"
+                    .to_string(),
+                title: Some("Previous Page".to_string()),
+            });
+        }
+        if start + per_page < total {
+            feed_links.push(OpdsLink {
+                rel: "next".to_string(),
+                href: format!("{base}/opds?page={}&per_page={per_page}", page + 1),
+                media_type: "application/atom+xml;profile=opds-catalog;kind=acquisition"
+                    .to_string(),
+                title: Some("Next Page".to_string()),
+            });
+        }
+
+        let entries = slice
+            .iter()
+            .map(|b| {
+                let encoded_id = percent_encoding::utf8_percent_encode(
+                    &b.book_id,
+                    percent_encoding::NON_ALPHANUMERIC,
+                )
+                .to_string();
+                OpdsEntry {
+                    id: format!("urn:ebook-rs:{}", b.fingerprint.content_hash),
+                    title: b.title.clone(),
+                    authors: b.authors.clone(),
+                    summary: None,
+                    content: None,
+                    published: None,
+                    updated: None,
+                    links: vec![
+                        OpdsLink {
+                            rel: "http://opds-spec.org/acquisition".to_string(),
+                            href: format!("{base}/books/{encoded_id}/download"),
+                            media_type: "application/epub+zip".to_string(),
+                            title: Some("Download EPUB".to_string()),
+                        },
+                        OpdsLink {
+                            rel: "http://opds-spec.org/image".to_string(),
+                            href: format!("{base}/books/{encoded_id}/cover"),
+                            media_type: "image/jpeg".to_string(),
+                            title: Some("Cover".to_string()),
+                        },
+                    ],
+                }
+            })
+            .collect();
+
+        OpdsFeed {
+            id: feed_id.into(),
+            title: title.into(),
+            updated: None,
+            icon: None,
+            links: feed_links,
+            entries,
+        }
+    }
+}

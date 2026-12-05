@@ -14,7 +14,7 @@
 [![Rust Edition](https://img.shields.io/badge/rust-2024%20%7C%201.88%2B-informational?style=flat-square&logo=rust)](https://www.rust-lang.org/)
 [![License: MIT](https://img.shields.io/crates/l/ebook-rs.svg?style=flat-square&color=green)](LICENSE)
 
-*Pure Rust multi-format eBook engine supporting **30 input & 28 output formats** (**EPUB 2/3, KEPUB, KFX, MOBI, AZW3, PDB, FB2, LIT, CBZ, PDF, DOCX, ODT, RTF, PPTX, HTML, HTMLZ, TXT, TXTZ, MD, OEB, ZIP, TCR, PMLZ, RB, Typst, AsciiDoc, Org, RST, LaTeX**) featuring Mozilla UniFFI mobile bindings, Readium CFI locators & LCP DRM, SpeechSynthesis TTS word sync, CJK vertical & RTL pagination, PDF two-column reflow, lossless EPUB3 optimizer, AI RAG BM25 chunking, SIMD full-text & regex search, pure-Rust compressed state caching, Python/WASM bindings, and a native MCP server.*
+*Pure Rust multi-format eBook engine supporting **30 input & 28 output formats** (**EPUB 2/3, KEPUB, KFX, MOBI, AZW3, PDB, FB2, LIT, CBZ, PDF, DOCX, ODT, RTF, PPTX, HTML, HTMLZ, TXT, TXTZ, MD, OEB, ZIP, TCR, PMLZ, RB, Typst, AsciiDoc, Org, RST, LaTeX**) featuring Mozilla UniFFI mobile bindings, Readium CFI range algebra & ADE pages, Hostile-EPUB sanitizer (MathML/SVG preserved), Offline X-Ray & StarDict/FreeDict/MDict dictionaries, `TransformPipeline`, `BookPool` + `ByteSource` range streaming, `LibraryIndex` cross-book search, CRDT `SyncState` + KOReader sync, OPDS 1.2/2.0 client & server feeds, Python/WASM/`<ebook-view>` bindings, and a 18-tool MCP server.*
 
 </div>
 
@@ -63,10 +63,10 @@
 
 | Feature | 🚀 `ebook-rs` | 📦 `epub.js` | 📖 `foliate-js` | 🦀 `rbook` |
 |---|:---:|:---:|:---:|:---:|
-| **IDPF CFI Engine** | ✅ Parse / format / compare / range | ✅ Yes | ✅ Yes | ✅ Yes |
-| **CFI DOM Resolver** | ✅ `cfi.resolve_dom_path(html)` | ✅ Yes | ✅ Yes | ❌ No |
+| **IDPF CFI Engine** | ✅ Parse / format / range algebra (`contains`, `overlaps`, `sort_slice`) | ✅ Yes | ✅ Yes | ✅ Yes |
+| **CFI DOM Resolver** | ✅ `cfi.resolve_dom_path(html)` + `from_plain_text_offset` | ✅ Yes | ✅ Yes | ❌ No |
 | **Readium CFI Unified Locator** | ✅ Full model | ✅ Yes | ✅ Yes | ❌ No |
-| **Location / Reading Progress** | ✅ `Book::locations_from_sections()` | ✅ Yes | ✅ Yes | ✅ Yes |
+| **Location / Reading Progress** | ✅ `locations_from_sections()` + ADE 1024-byte pages + `page-list` | ✅ Yes | ✅ Yes | ✅ Yes |
 | **SpeechSynthesis TTS Word Synchronizer** | ✅ `tokenize_tts_words()` token spans | ❌ No | ❌ No | ❌ No |
 | **SMIL Media Overlays (Sync)** | ✅ NPT clock parser + karaoke highlight | ✅ Yes | ✅ Yes | ❌ No |
 | **EPUB NCX / NAV TOC Parsing** | ✅ Deep recursive nav tree | ✅ Yes | ✅ Yes | ✅ Yes |
@@ -75,14 +75,15 @@
 | **Viewport Meta & Reflow Paginator** | ✅ `ReflowPaginator` + zero-alloc viewport | ✅ Yes | ✅ Yes | ❌ No |
 | **Font Deobfuscation (IDPF / Adobe)** | ✅ `FontDeobfuscator` XOR | ❌ No | ✅ Yes | ❌ No |
 | **Readium LCP DRM License Parser** | ✅ `LcpLicense` + AES-256-CBC decryption | ❌ No | ❌ No | ❌ No |
-| **Security & DoS Hardening** | ✅ XSS/URI sanitizer, zip-bomb budget, XML depth & regex bounds | ❌ No | ❌ No | ❌ No |
+| **Security & Hostile-EPUB Sanitizer** | ✅ `sanitize_xhtml`, dark/sepia contrast engine, Readium CSS, Bionic Reading, MathML/SVG preserved | ❌ No | ⚠️ Partial | ❌ No |
 | **Legacy Non-UTF-8 & Entity Decoding** | ✅ Auto Win-1252/Shift-JIS/GBK + single-pass entities | ❌ No | ❌ No | ❌ No |
 
 ### 🔍 Search, Analytics & AI RAG
 
 | Feature | 🚀 `ebook-rs` | 📦 `epub.js` | 📖 `foliate-js` | 🦀 `rbook` |
 |---|:---:|:---:|:---:|:---:|
-| **Model Context Protocol (MCP 2024-11-05)** | ✅ Built-in Stdio & HTTP Server | ❌ No | ❌ No | ❌ No |
+| **Model Context Protocol (MCP 2024-11-05)** | ✅ Stdio & HTTP Server (18 built-in tools + `McpToolRegistry`) | ❌ No | ❌ No | ❌ No |
+| **Offline X-Ray & Dictionaries** | ✅ `Book::build_xray()` + StarDict / FreeDict / MDict hooks | ❌ No | ❌ No | ❌ No |
 | **Okapi BM25 Relevance Scoring** | ✅ `rank_chunks_bm25()` TF-IDF | ❌ No | ❌ No | ❌ No |
 | **AI & RAG Chunking Engine** | ✅ `to_rag_chunks()` + CFI citations | ❌ No | ❌ No | ❌ No |
 | **SIMD Accelerated Full-Text Search** | ✅ SIMD + `memchr` match scanning | ❌ No | ✅ Basic | ❌ No |
@@ -96,18 +97,23 @@
 
 | Feature | 🚀 `ebook-rs` | 📦 `epub.js` | 📖 `foliate-js` | 🦀 `rbook` |
 |---|:---:|:---:|:---:|:---:|
-| **Universal 28-Format Exporters** | ✅ `Book::export_format_bytes()` (EPUB, KEPUB, KFX, MOBI, AZW3, PDB, LIT, PDF, DOCX, ODT, RTF, PPTX, FB2, HTML/Z, TXT/Z, MD, OEB, ZIP, TCR, PMLZ, RB, Typst, ADOC, Org, RST, TeX) | ❌ No | ❌ No | ❌ No |
+| **Universal 28-Format Exporters & Pipeline** | ✅ `export_format_bytes()` + `TransformPipeline` + two-pass PDF (TOC/tables/headers) | ❌ No | ❌ No | ❌ No |
 | **Lossless EPUB 3 Optimizer & Validator** | ✅ HTML/asset minifier + structural validator | ❌ No | ❌ No | ❌ No |
 | **Academic Citations & Fingerprinting** | ✅ APA / MLA / Chicago / BibTeX + `BookFingerprint` | ❌ No | ❌ No | ❌ No |
-| **OPDS 1.2 / 2.0 Catalog Client** | ✅ `opds` feed parser & download resolver | ❌ No | ✅ Yes | ❌ No |
+| **OPDS 1.2 / 2.0 Client & Server** | ✅ `opds` feed parser + `to_atom_xml()`, `to_opds2_json()`, `from_library_index()` | ❌ No | ⚠️ Client | ❌ No |
+| **Memory-Budgeted `BookPool` & `ByteSource`** | ✅ Thread-safe LRU + byte budget + S3/R2/GCS range streaming | ❌ No | ❌ No | ❌ No |
+| **Multi-Book `LibraryIndex` & Search** | ✅ Incremental scan, `BookFingerprint` dedup, cross-book inverted search | ❌ No | ❌ No | ❌ No |
+| **Cross-Device CRDT Sync & KOReader** | ✅ `SyncState` LWW CRDT merge, tombstones, delta sync, `KoreaderProgress` | ❌ No | ❌ No | ❌ No |
 | **Lazy Hydration & Streaming ZIP** | ✅ On-demand sections + HTTP Range ZIP | ✅ Partial | ✅ Partial | ✅ Partial |
 | **Compressed State Caching** | ✅ Pure-Rust `export_cache()` (`zlib-rs`) | ❌ No | ❌ No | ❌ No |
 | **Mobile, Python & C Bindings** | ✅ Mozilla UniFFI (Swift/Kotlin) + PyO3 + C ABI | ❌ No | ❌ No | ❌ No |
-| **WASM SDK & Web Component** | ✅ `WasmBook` + `<ebook-reader>` | ✅ JS native | ✅ JS native | ❌ No |
+| **WASM SDK & Web Component** | ✅ `WasmBook` + `@svstark/ebook-rs-reader` (`<ebook-view>` & SVG `Overlayer`) | ✅ JS native | ✅ JS native | ❌ No |
 | **W3C Web Annotation (JSON-LD)** | ✅ Full CRUD + `to_w3c_json` | ❌ No | ✅ Yes | ❌ No |
 | **Readium WebPub Manifest Export** | ✅ `book.to_webpub_manifest()` | ❌ No | ✅ Yes | ❌ No |
 
 ---
+
+See [`docs/BENCHMARKS_AND_COMPLIANCE.md`](docs/BENCHMARKS_AND_COMPLIANCE.md) for the competitive matrix against `foliate-js`, `epub.js`, `Readium`, and `Calibre`.
 
 ## ⚡ Format Conversion Benchmark (`ebook-rs` vs Calibre `ebook-convert`)
 
@@ -203,7 +209,7 @@ Add `ebook-rs` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-ebook-rs = "0.20.1"
+ebook-rs = "0.21.0"
 ```
 
 Or install via `cargo`:
@@ -348,8 +354,9 @@ Both flags also read from the environment: `EBOOK_RS_AUTH_TOKEN` and `EBOOK_RS_S
 ## 📚 Complete API Reference
 
 For detailed function signatures, struct documentation, and module guides, refer to:
-- **[`API.md`](API.md)**: Full API reference guide.
+- **[`API.md`](API.md)**: Full API reference guide (Sections 1–57).
 - **[`docs/MCP_SERVER.md`](docs/MCP_SERVER.md)**: Model Context Protocol (MCP) server specification.
+- **[`docs/BENCHMARKS_AND_COMPLIANCE.md`](docs/BENCHMARKS_AND_COMPLIANCE.md)**: Feature & compliance comparison matrix.
 - **[Docs.rs Documentation](https://docs.rs/ebook-rs)**: Generated Rust API docs.
 
 ---
@@ -375,6 +382,10 @@ For detailed function signatures, struct documentation, and module guides, refer
 - **`src/mcp.rs`**: Model Context Protocol (MCP 2024-11-05) JSON-RPC stdio & HTTP server.
 - **`src/section.rs`**: Lazy on-demand section hydration and Base64 asset inlining.
 - **`src/validator.rs`**: Structural EPUB 2/3 validator and multi-threaded EPUB3/KFX exporter.
+- **`src/sanitizer.rs`**: Hostile-EPUB XSS/tracker sanitizer, Readium CSS theme engine, Bionic Reading, and MathML/SVG preservation.
+- **`src/xray.rs` & `src/dictionary.rs`**: Offline X-Ray entity extractor and StarDict / FreeDict / MDict dictionary providers.
+- **`src/pipeline.rs`**: Programmable `TransformPipeline` and `BookTransform` stages before export.
+- **`src/pool.rs`, `src/library.rs`, `src/sync.rs` & `src/opds.rs`**: Backend `BookPool` + `ByteSource` range streaming, `LibraryIndex` cross-book search, CRDT `SyncState` + KOReader adapter, and OPDS 1.2/2.0 feed builder.
 
 ---
 

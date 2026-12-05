@@ -1,6 +1,6 @@
-# 📚 EBook-RS API Reference & Complete Documentation (v0.20.1)
+# 📚 EBook-RS API Reference & Complete Documentation (v0.21.0)
  
-`ebook-rs` (v0.20.0) is a multi-format pure Rust eBook engine supporting **30 input formats and 28+ output formats** (**EPUB 2/3**, **Kobo KEPUB**, **Amazon KFX**, **MOBI**, **AZW3**, **PDB**, **FB2**, **LIT**, **CBZ**, **PDF**, **DOCX**, **ODT**, **RTF**, **PPTX**, **HTML**, **HTMLZ**, **TXT**, **TXTZ**, **Markdown**, **OEB**, **ZIP**, **TCR**, **PMLZ**, **RB**, **Typst**, **AsciiDoc**, **Org-mode**, **reStructuredText**, **LaTeX**) with **Mozilla UniFFI Mobile SDK (Swift/Kotlin)**, **Lossless EPUB 3 Optimizer & Minifier**, **CJK Vertical Writing & RTL Reflow Pagination**, **Web Audio API Karaoke Synchronization**, **Lazy Archive Streaming for Giant Files (>500MB)**, **Markdown Frontmatter, Wikilinks & Callouts**, **Model Context Protocol (MCP 2024-11-05) Server**, **Okapi BM25 RAG Relevance Scoring**, **Zero-Allocation Full-Text Search**, **PDF Two-Column Reading-Order Reflow**, **Multi-Threaded Parallel ZIP Exporting**, **CBZ Comic Pre-fetching & Manga Spread Mode**, **Native PyO3 Python Wheel Bindings**, **100% Clean-Room Amazon KFX Subsystem**, **Native AI/RAG Document Chunking**, **C FFI ABI Bindings**, **WASM Web Component Renderer**, **Embedded HTTP Reader Server & CLI**, **OPDS & Readium WebPub**, **Annotations & Reading Analytics**, **Font Deobfuscation**, **SpeechSynthesis TTS Word Synchronizer**, **Legacy Non-UTF-8 Charset Decoding**, **Automatic Language Detection**, **Pure-Rust Compressed State Caching (`flate2`/`zlib-rs`)**, **Universal 28-Format Exporter**, **Zero-Copy mmap**, **Lightweight DOM AST Tree**, **Fuzzy XML Recovery**, **CFI**, and **Readium LCP/Locator** support.
+`ebook-rs` (v0.21.0) is a multi-format pure Rust eBook engine supporting **30 input formats and 28+ output formats** (**EPUB 2/3**, **Kobo KEPUB**, **Amazon KFX**, **MOBI**, **AZW3**, **PDB**, **FB2**, **LIT**, **CBZ**, **PDF**, **DOCX**, **ODT**, **RTF**, **PPTX**, **HTML**, **HTMLZ**, **TXT**, **TXTZ**, **Markdown**, **OEB**, **ZIP**, **TCR**, **PMLZ**, **RB**, **Typst**, **AsciiDoc**, **Org-mode**, **reStructuredText**, **LaTeX**) with **Mozilla UniFFI Mobile SDK (Swift/Kotlin)**, **Lossless EPUB 3 Optimizer & Minifier**, **CJK Vertical Writing & RTL Reflow Pagination**, **Web Audio API Karaoke Synchronization**, **Lazy Archive Streaming for Giant Files (>500MB)**, **Markdown Frontmatter, Wikilinks & Callouts**, **Model Context Protocol (MCP 2024-11-05) Server (18 built-in tools + `McpToolRegistry`)**, **Okapi BM25 RAG Relevance Scoring**, **Zero-Allocation Full-Text Search**, **PDF Two-Column Reading-Order Reflow**, **Multi-Threaded Parallel ZIP Exporting**, **CBZ Comic Pre-fetching & Manga Spread Mode**, **Native PyO3 Python Wheel Bindings**, **100% Clean-Room Amazon KFX Subsystem**, **Native AI/RAG Document Chunking**, **C FFI ABI Bindings**, **WASM + `<ebook-view>` Web Component (`@svstark/ebook-rs-reader`)**, **Embedded HTTP Reader Server & CLI**, **OPDS & Readium WebPub**, **Annotations & Reading Analytics**, **Font Deobfuscation**, **SpeechSynthesis TTS Word Synchronizer**, **Legacy Non-UTF-8 Charset Decoding**, **Automatic Language Detection**, **Pure-Rust Compressed State Caching (`flate2`/`zlib-rs`)**, **Universal 28-Format Exporter**, **Zero-Copy mmap**, **Lightweight DOM AST Tree**, **Fuzzy XML Recovery**, **CFI Range Algebra & ADE Pages**, **Hostile-EPUB Sanitizer (MathML/SVG Preserved)**, **Offline X-Ray & StarDict/FreeDict/MDict Dictionaries**, **TransformPipeline**, **`BookPool` & `ByteSource` Cloud Streaming**, **Multi-Book `LibraryIndex`**, **CRDT `SyncState` & KOReader Sync**, **OPDS 1.2/2.0 Server Feed Builder**, and **Readium LCP/Locator** support.
 
 ---
 
@@ -56,6 +56,15 @@
 46. [Embedded HTTP Reader Server & CLI (`ReaderServer`, `ebook-rs`)](#46-embedded-http-reader-server--cli-readerserver-ebook-rs)
 47. [WebAssembly & C FFI ABI Bindings (`WasmBook`, `ebook_rs::ffi`)](#47-webassembly--c-ffi-abi-bindings-wasmbook-ebook_rsffi)
 48. [Sample EPUB Generator (`sample_builder::generate_sample_epub`)](#48-sample-epub-generator-sample_buildergenerate_sample_epub)
+49. [Full EPUB CFI Range Algebra & ADE Synthetic Pages (`Cfi`, `AdePageEntry`)](#49-full-epub-cfi-range-algebra--ade-synthetic-pages-cfi-adepageentry)
+50. [Hostile-EPUB Sanitizer, Dark-Mode Contrast & MathML/SVG (`sanitize_xhtml`, `TypographySettings`)](#50-hostile-epub-sanitizer-dark-mode-contrast--mathmlsvg-sanitize_xhtml-typographysettings)
+51. [Offline X-Ray Entity Extractor (`XRayExtractor`, `Book::build_xray`)](#51-offline-x-ray-entity-extractor-xrayextractor-bookbuild_xray)
+52. [Offline Dictionary Providers (`StarDictProvider`, `FreeDictProvider`, `MDictProvider`, `DictionaryRegistry`)](#52-offline-dictionary-providers-stardictprovider-freedictprovider-mdictprovider-dictionaryregistry)
+53. [Extensible Transform Pipeline & Two-Pass PDF Export (`TransformPipeline`, `BookTransform`)](#53-extensible-transform-pipeline--two-pass-pdf-export-transformpipeline-booktransform)
+54. [Memory-Budgeted `BookPool` & Cloud `ByteSource` Range Trait](#54-memory-budgeted-bookpool--cloud-bytesource-range-trait)
+55. [Multi-Book `LibraryIndex` & Cross-Library Search](#55-multi-book-libraryindex--cross-library-search)
+56. [Cross-Device CRDT Sync Engine & KOReader Adapter (`SyncState`, `KoreaderProgress`)](#56-cross-device-crdt-sync-engine--koreader-adapter-syncstate-koreaderprogress)
+57. [OPDS 1.2 & 2.0 Server Feed Builder (`OpdsFeed::to_atom_xml`, `to_opds2_json`, `from_library_index`)](#57-opds-12--20-server-feed-builder-opdsfeedto_atom_xml-to_opds2_json-from_library_index)
 
 ---
 
@@ -1188,10 +1197,10 @@ Python (`PyO3`) and `UniBook` (UniFFI) bindings also expose `export_format_bytes
 
 ## 38. MCP Server (`convert_ebook`, `export_ebook_text`, `McpToolRegistry`, & Tools/Prompts)
 
-The built-in Model Context Protocol server (`src/mcp.rs`, protocol `2024-11-05`, feature `mcp`) exposes 17 built-in tools, resources, prompts, and a programmatic `McpToolRegistry` for AI agents (with filesystem tools strictly confined to `--sandbox-root`):
+The built-in Model Context Protocol server (`src/mcp.rs`, protocol `2024-11-05`, feature `mcp`) exposes 18 built-in tools, resources, prompts, and a programmatic `McpToolRegistry` for AI agents (with filesystem tools strictly confined to `--sandbox-root`):
 
 - **Built-in Tools**:
-  - `get_metadata`, `get_toc`, `read_section`, `search_book` (supports `case_sensitive`), `search_book_regex`, `chunk_book_for_rag` (with optional Okapi `query_rank` BM25 scoring), `validate_epub`, `list_ebooks`, `get_footnotes`, `get_analytics`, `get_reading_progress`, `get_citations`, `extract_code_blocks`, `optimize_epub`, `get_webpub_manifest`.
+  - `get_metadata`, `get_toc`, `read_section`, `search_book` (supports `case_sensitive`), `search_book_regex`, `chunk_book_for_rag` (with optional Okapi `query_rank` BM25 scoring), `validate_epub`, `list_ebooks`, `get_footnotes`, `get_analytics`, `get_reading_progress`, `get_citations`, `extract_code_blocks`, `optimize_epub`, `get_webpub_manifest`, `get_xray`.
   - `convert_ebook`: Converts any supported input eBook or OEB directory to `.epub`, `.kepub`, `.kepub.epub`, `.kfx`, `.mobi`, `.azw3`, `.pdb`, `.pdf`, `.fb2`, `.html`, `.htmlz`, `.txt`, `.txtz`, `.md`, `.oeb`, `.zip`, `.tcr`, `.docx`, `.odt`, `.rtf`, `.pptx`, `.pmlz`, `.rb`, `.typ`, `.typst`, `.adoc`, `.org`, `.rst`, `.tex`, or RAG `.json` (with optional `title`, `author`, `extra_css`, `optimize_epub`, `pdf_font_size`, and `pdf_margin` `ConversionOptions` overrides).
   - `export_ebook_text`: Renders any supported eBook directly to inline UTF-8 `md`, `txt`, `html`, `fb2`, `typst`, `adoc`, `org`, `rst`, or `tex` without writing a file (supports optional `max_chars`, default `100_000`).
 - **Custom Tool Extensibility (`McpToolRegistry`)**: Register custom tools via `McpToolRegistry::register(name, description, input_schema, handler)` and pass `Arc<McpToolRegistry>` to `run_mcp_server_with_registry`, `process_mcp_request_with_registry`, or `ReaderServer::with_mcp_registry`. Custom tools appear in `tools/list` and override built-in tools on name collision.
@@ -1292,7 +1301,7 @@ let footnotes_raw = parse_footnotes_from_html(&section.raw_html);
 
 ## 43. Readium WebPub & OPDS Feeds (`WebpubManifest`, `OpdsFeed`)
 
-Export books as Readium WebPub Manifests and parse OPDS 1.x Atom XML or OPDS 2.0 JSON catalogs (`opds` feature):
+Export books as Readium WebPub Manifests and parse or generate OPDS 1.x Atom XML or OPDS 2.0 JSON catalogs (`opds` feature; see [Section 57](#57-opds-12--20-server-feed-builder-opdsfeedto_atom_xml-to_opds2_json-from_library_index) for server feed generation):
 
 ```rust
 use ebook_rs::{Book, OpdsFeed};
@@ -1362,6 +1371,7 @@ let book = Book::from_file("sample.epub")?;
 ReaderServer::new(book, 8080)
     .try_with_auth_token("secret-token")?
     .with_sandbox_root("./books")
+    .with_mcp_registry(std::sync::Arc::new(ebook_rs::McpToolRegistry::new()))
     .listen()?;
 ```
 
@@ -1371,7 +1381,8 @@ The `ebook-rs` CLI binary exposes: `serve`, `convert`, `validate`, `optimize`, `
 
 ## 47. WebAssembly & C FFI ABI Bindings (`WasmBook`, `ebook_rs::ffi`)
 
-- **WASM (`wasm` feature)**: `ebook_rs::WasmBook` exposes `new`, `get_metadata_json`, `get_toc_json`, `get_spine_json`, `get_section_html`, `get_tts_words_json`, `get_tts_annotated_html`, `search_json`, `cfi_to_spine_index`, `get_resource_bytes`, `get_resource_mime`, `cover_image`, `get_section_analytics_json`, `paginate_section_json`, `paginate_section_with_options_json`, `resolve_cfi_dom_json`, `set_custom_font`, `to_rag_chunks_json`, `get_webpub_manifest_json`, `export_epub_bytes`, `export_format_bytes`, `enable_manga_mode`, `get_locations_json`, `to_readium_locator_json`, `get_book_progress_json`, `locator_from_progression_json`, and `WasmBook::get_custom_element_js()`.
+- **WASM (`wasm` feature)**: `ebook_rs::WasmBook` exposes `new`, `get_metadata_json`, `get_toc_json`, `get_spine_json`, `get_section_html`, `render_sanitized_section`, `get_tts_words_json`, `get_tts_annotated_html`, `search_json`, `cfi_to_spine_index`, `get_resource_bytes`, `get_resource_mime`, `cover_image`, `get_section_analytics_json`, `paginate_section_json`, `paginate_section_with_options_json`, `resolve_cfi_dom_json`, `set_custom_font`, `to_rag_chunks_json`, `get_webpub_manifest_json`, `get_xray_json`, `get_ade_page_count`, `get_page_list_json`, `export_epub_bytes`, `export_format_bytes`, `enable_manga_mode`, `get_locations_json`, `to_readium_locator_json`, `get_book_progress_json`, `locator_from_progression_json`, and `WasmBook::get_custom_element_js()`, plus free functions `compare_cfi`, `cfi_contains`, and `cfi_overlaps`.
+- **Browser Web Component (`@svstark/ebook-rs-reader`)**: Drop-in `<ebook-view>` Custom Element and SVG `Overlayer` (`packages/reader/`) supporting paginated/scrolled flows, Readium CSS themes, highlights/underlines/squigglies, `relocate`/`load`/`selection` events, and offline X-Ray.
 - **C FFI (`ebook_rs::ffi`)**: Exposes `ebook_rs_last_error`, `ebook_rs_book_from_bytes`, `ebook_rs_book_from_file`, `ebook_rs_book_free`, `ebook_rs_section_count`, `ebook_rs_get_metadata_json`, `ebook_rs_get_toc_json`, `ebook_rs_get_section_html`, `ebook_rs_get_cover`, `ebook_rs_get_resource_bytes`, `ebook_rs_search_json`, `ebook_rs_to_rag_chunks_json`, `ebook_rs_get_locations_json`, `ebook_rs_to_readium_locator_json`, `ebook_rs_get_book_progress_json`, `ebook_rs_locator_from_progression_json`, `ebook_rs_bytes_free`, and `ebook_rs_string_free`.
 
 ---
@@ -1386,4 +1397,187 @@ use ebook_rs::{Book, sample_builder::generate_sample_epub};
 let epub_bytes: Vec<u8> = generate_sample_epub()?;
 let book = Book::from_bytes(&epub_bytes)?;
 println!("Generated sample book: {}", book.title());
+```
+
+---
+
+## 49. Full EPUB CFI Range Algebra & ADE Synthetic Pages (`Cfi`, `AdePageEntry`)
+
+Construct, sort, and test containment/intersection on EPUB Range CFIs, and compute Adobe Digital Editions (ADE) 1024-byte synthetic page maps:
+
+```rust
+use ebook_rs::{Book, Cfi};
+
+let start = Cfi::from_spine_index(0, None, 10);
+let end = Cfi::from_spine_index(0, None, 40);
+let range = Cfi::from_range(&start, &end).unwrap();
+let point = Cfi::from_plain_text_offset(0, "<p>Hello world...</p>", 25);
+
+assert!(range.is_range());
+assert!(range.contains(&point));
+assert!(range.overlaps(&Cfi::from_spine_range(0, None, 30, 60)));
+
+let mut cfis = vec![end, start, point];
+Cfi::sort_slice(&mut cfis);
+
+let book = Book::from_file("sample.epub")?;
+println!("ADE pages: {}", book.ade_page_count());
+```
+
+---
+
+## 50. Hostile-EPUB Sanitizer, Dark-Mode Contrast & MathML/SVG (`sanitize_xhtml`, `TypographySettings`)
+
+Strip `<script>`, `<iframe>`, `on*` event handlers, `javascript:` URIs, and external tracker beacons while preserving `<math>` (MathML) and `<svg>` (inline SVG) subtrees, and inject Readium CSS–compatible themes or Bionic Reading:
+
+```rust
+use ebook_rs::{Book, SanitizeOptions, ThemeMode, TypographySettings};
+
+let book = Book::from_file("sample.epub")?;
+let sanitize = SanitizeOptions::default();
+let typography = TypographySettings {
+    theme: ThemeMode::Dark,
+    font_size_pct: 115,
+    line_height: 1.7,
+    bionic_reading: true,
+    ..Default::default()
+};
+let safe_html = book.render_sanitized_section(0, &sanitize, &typography)?;
+```
+
+---
+
+## 51. Offline X-Ray Entity Extractor (`XRayExtractor`, `Book::build_xray`)
+
+Build an offline X-Ray index of recurring characters, places, and multi-word proper-noun concepts with chapter spread, counts, and CFI mentions:
+
+```rust
+use ebook_rs::Book;
+
+let book = Book::from_file("sample.epub")?;
+let xray = book.build_xray(50);
+for entity in xray.entities {
+    println!("{} ({}x) first at {}", entity.name, entity.count, entity.first_appearance.cfi);
+}
+```
+
+---
+
+## 52. Offline Dictionary Providers (`StarDictProvider`, `FreeDictProvider`, `MDictProvider`, `DictionaryRegistry`)
+
+Query offline StarDict (`.ifo`/`.idx`/`.dict`/`.dict.dz`), FreeDict TEI XML, MDict `.mdx` headers, or custom callback backends with automatic English inflection fallback:
+
+```rust
+use ebook_rs::{DictionaryRegistry, FreeDictProvider, StarDictProvider};
+use std::path::Path;
+
+let mut registry = DictionaryRegistry::new();
+if let Ok(stardict) = StarDictProvider::from_dir(Path::new("./dicts"), "oxford") {
+    registry.register(stardict);
+}
+if let Ok(freedict) = FreeDictProvider::from_file(Path::new("./dicts/eng-deu.tei")) {
+    registry.register(freedict);
+}
+let hits = registry.lookup_all("running");
+```
+
+---
+
+## 53. Extensible Transform Pipeline & Two-Pass PDF Export (`TransformPipeline`, `BookTransform`)
+
+Chain built-in or custom `BookTransform` stages before exporting (with two-pass PDF Table of Contents, running headers/footers, widow/orphan control, and `<table>` rendering):
+
+```rust
+use ebook_rs::{
+    AutoCoverTransform, Book, ConversionOptions, SmartTypographyTransform,
+    StripEmptyParagraphsTransform, TransformPipeline,
+};
+
+let book = Book::from_file("sample.html")?;
+let mut pipeline = TransformPipeline::new();
+pipeline
+    .add(SmartTypographyTransform)
+    .add(StripEmptyParagraphsTransform)
+    .add(AutoCoverTransform);
+
+let pdf = book.export_format_bytes_with_pipeline("pdf", &ConversionOptions::default(), &pipeline)?;
+```
+
+---
+
+## 54. Memory-Budgeted `BookPool` & Cloud `ByteSource` Range Trait
+
+Share parsed `Arc<Book>` handles across concurrent HTTP/worker requests with LRU + byte-budget + idle TTL eviction, and inspect remote ZIP/EPUB central directories over S3/R2/GCS range callbacks:
+
+```rust
+use ebook_rs::{BookPool, BookPoolConfig, MemoryByteSource, read_zip_central_directory};
+use std::path::Path;
+use std::time::Duration;
+
+let pool = BookPool::new(BookPoolConfig {
+    max_entries: 64,
+    max_bytes: 512 * 1024 * 1024,
+    idle_ttl: Some(Duration::from_secs(1800)),
+});
+let book = pool.get_or_load_file("dune", Path::new("books/dune.epub"))?;
+println!("Pool stats: {:?}", pool.stats());
+
+let source = MemoryByteSource::new(std::fs::read("books/dune.epub")?);
+let entries = read_zip_central_directory(&source)?;
+```
+
+---
+
+## 55. Multi-Book `LibraryIndex` & Cross-Library Search
+
+Incrementally scan a library folder, detect duplicates by `BookFingerprint`, search across all books with BM25-weighted inverted postings, and persist as gzip-compressed JSON:
+
+```rust
+use ebook_rs::LibraryIndex;
+use std::path::Path;
+
+let mut lib = LibraryIndex::new();
+let report = lib.scan_dir(Path::new("./books"), true)?;
+let hits = lib.search("quantum mechanics", 20);
+let dups = lib.duplicates();
+let snapshot = lib.to_bytes()?;
+```
+
+---
+
+## 56. Cross-Device CRDT Sync Engine & KOReader Adapter (`SyncState`, `KoreaderProgress`)
+
+Merge offline reading positions, tombstone-aware annotations, and reading sessions across devices deterministically, with KOReader sync payload conversion:
+
+```rust
+use ebook_rs::{KoreaderProgress, ReadingPosition, SyncState};
+
+let mut server_state = SyncState::new();
+let mut mobile_state = SyncState::new();
+mobile_state.set_position(ReadingPosition {
+    book_id: "dune".into(),
+    spine_index: 3,
+    char_offset: 120,
+    cfi: "epubcfi(/6/8!/4/2/1:120)".into(),
+    progression: 0.31,
+    updated_at_ms: 1_700_000_000_000,
+    device_id: "ios".into(),
+});
+server_state.merge(&mobile_state);
+let kr = KoreaderProgress::from_position(&server_state.positions["dune"], "ios");
+```
+
+---
+
+## 57. OPDS 1.2 & 2.0 Server Feed Builder (`OpdsFeed::to_atom_xml`, `to_opds2_json`, `from_library_index`)
+
+Serve paginated OPDS 1.2 Atom XML and OPDS 2.0 JSON catalogs directly from a `LibraryIndex`:
+
+```rust
+use ebook_rs::{LibraryIndex, OpdsFeed};
+
+let lib = LibraryIndex::new();
+let feed = OpdsFeed::from_library_index(&lib, "urn:lib:main", "Library", "https://books.example.com", 1, 25);
+let atom_xml = feed.to_atom_xml();
+let opds2_json = feed.to_opds2_json()?;
 ```

@@ -878,6 +878,18 @@ fn list_mcp_tools() -> Vec<Value> {
                 "required": ["path"]
             }
         }),
+        json!({
+            "name": "get_xray",
+            "description": "Extract an offline X-Ray index of recurring characters, places, and key concepts with CFI mentions.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Path to the eBook file" },
+                    "max_entities": { "type": "integer", "description": "Maximum entities to return (default 50, max 500)" }
+                },
+                "required": ["path"]
+            }
+        }),
     ]
 }
 
@@ -1742,6 +1754,20 @@ fn handle_tool_call(
             let book = get_cached_mcp_book(path, sandbox_root)?;
             let manifest = book.to_webpub_manifest();
             Ok(serde_json::to_string_pretty(&manifest)?)
+        }
+        "get_xray" => {
+            let path = args
+                .get("path")
+                .and_then(|v| v.as_str())
+                .ok_or("Missing required argument 'path'")?;
+            let max_entities = args
+                .get("max_entities")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(50)
+                .clamp(1, 500) as usize;
+            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let xray = book.build_xray(max_entities);
+            Ok(serde_json::to_string_pretty(&xray)?)
         }
         _ => Err(format!("Unknown tool: {}", tool_name).into()),
     }

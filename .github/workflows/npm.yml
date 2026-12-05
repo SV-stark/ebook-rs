@@ -74,3 +74,14 @@ jobs:
       - name: Publish to npm
         working-directory: pkg
         run: npm publish --access public
+
+      - name: Validate @svstark/ebook-rs-reader package
+        working-directory: packages/reader
+        run: |
+          node --check src/index.js
+          node --check src/ebook-view.js
+          node --check src/overlayer.js
+
+      - name: Publish @svstark/ebook-rs-reader to npm
+        working-directory: packages/reader
+        run: npm publish --access public

@@ -50,7 +50,7 @@ request. Token comparison is constant-time. See [`SECURITY.md`](../SECURITY.md).
 
 ---
 
-## 🛠 Available Tools (17 Built-in)
+## 🛠 Available Tools (18 Built-in)
 
 | Tool Name | Description | Required Arguments | Optional Arguments |
 | :--- | :--- | :--- | :--- |
@@ -71,8 +71,9 @@ request. Token comparison is constant-time. See [`SECURITY.md`](../SECURITY.md).
 | `extract_code_blocks` | Extract embedded source code blocks and syntax metadata from technical eBooks. | `path` | `language`, `max_results` (default `100`, max `1000`) |
 | `optimize_epub` | Run the lossless EPUB 3 optimizer (HTML/CSS minification, unused CSS purging, asset deduplication) and write the optimized EPUB. | `input_path`, `output_path` | `minify_html`, `minify_css`, `purge_unused_css`, `deduplicate_assets` |
 | `get_webpub_manifest` | Generate a Readium Web Publication Manifest (RWPM) JSON for an eBook. | `path` | - |
+| `get_xray` | Extract an offline X-Ray index of recurring characters, places, and key concepts with CFI mentions. | `path` | `max_entities` (default `50`, max `500`) |
 
-All 17 built-in tools respect the configured sandbox root.
+All 18 built-in tools respect the configured sandbox root.
 
 ---
 

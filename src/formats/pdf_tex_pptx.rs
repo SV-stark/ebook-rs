@@ -28,6 +28,14 @@ pub fn export_pdf_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     export_pdf_bytes_with_options(book, &crate::book::ConversionOptions::default())
 }
 
+enum PdfBlock {
+    Heading(String),
+    Paragraph(String),
+    Table(Vec<Vec<String>>),
+    Image { data: Vec<u8>, w: u32, h: u32 },
+    PageBreak,
+}
+
 /// Export any `Book` to a paginated pure-Rust PDF 1.4 document with custom [`crate::book::ConversionOptions`].
 pub fn export_pdf_bytes_with_options(
     book: &Book,
@@ -49,13 +57,6 @@ pub fn export_pdf_bytes_with_options(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .unwrap_or("Unknown Author");
-
-    enum PdfBlock {
-        Heading(String),
-        Paragraph(String),
-        Image { data: Vec<u8>, w: u32, h: u32 },
-        PageBreak,
-    }
 
     let mut blocks: Vec<PdfBlock> = Vec::new();
     blocks.push(PdfBlock::Heading(title.to_string()));
@@ -81,15 +82,7 @@ pub fn export_pdf_bytes_with_options(
         }
         if !sec.raw_html.trim().is_empty() {
             let dom = EbookDomTree::parse(&sec.raw_html);
-            let mut raw_blocks = Vec::new();
-            extract_pdf_blocks(&dom.root_nodes, &mut raw_blocks);
-            for (is_h, txt) in raw_blocks {
-                if is_h {
-                    blocks.push(PdfBlock::Heading(txt));
-                } else {
-                    blocks.push(PdfBlock::Paragraph(txt));
-                }
-            }
+            extract_pdf_blocks(&dom.root_nodes, &mut blocks);
         } else if !sec.plain_text.trim().is_empty() {
             for para in sec
                 .plain_text
@@ -105,8 +98,8 @@ pub fn export_pdf_bytes_with_options(
     let page_w = options.pdf_page_width.max(200.0);
     let page_h = options.pdf_page_height.max(200.0);
     let margin_x = options.pdf_margin.clamp(12.0, page_w * 0.35);
-    let top_y = page_h - margin_x;
-    let bottom_y = (margin_x + 10.0).min(page_h * 0.4);
+    let top_y = page_h - margin_x - 14.0;
+    let bottom_y = (margin_x + 18.0).min(page_h * 0.4);
     let body_font_size = options.pdf_font_size.clamp(6.0, 28.0);
     let head_font_size = (body_font_size * 1.36).max(12.0);
     let body_line_h = body_font_size * 1.4;
@@ -121,22 +114,15 @@ pub fn export_pdf_bytes_with_options(
     }
 
     let mut images: Vec<(Vec<u8>, u32, u32)> = Vec::new();
-    let mut pages: Vec<PdfPage> = Vec::new();
+    let mut body_pages: Vec<PdfPage> = Vec::new();
     let mut cur_stream = String::new();
     let mut cur_images: Vec<(String, usize)> = Vec::new();
-    let mut outlines: Vec<(String, usize)> = Vec::new(); // (title, 0-based page_idx)
+    let mut outlines: Vec<(String, usize)> = Vec::new(); // (title, 0-based body page idx)
     let mut y = top_y;
 
-    let flush_page =
+    let flush_body_page =
         |pages_vec: &mut Vec<PdfPage>, stream: &mut String, imgs: &mut Vec<(String, usize)>| {
             if !stream.is_empty() {
-                let page_num = pages_vec.len() + 1;
-                stream.push_str(&format!(
-                    "BT /F1 9 Tf {:.1} {:.1} Td ({}) Tj ET\n",
-                    page_w / 2.0 - 12.0,
-                    (margin_x * 0.5).max(18.0),
-                    page_num
-                ));
                 pages_vec.push(PdfPage {
                     stream: std::mem::take(stream),
                     images: std::mem::take(imgs),
@@ -144,10 +130,11 @@ pub fn export_pdf_bytes_with_options(
             }
         };
 
+    // Pass 1: Paginate body blocks with widow/orphan control and table rendering.
     for block in blocks {
         match block {
             PdfBlock::PageBreak => {
-                flush_page(&mut pages, &mut cur_stream, &mut cur_images);
+                flush_body_page(&mut body_pages, &mut cur_stream, &mut cur_images);
                 y = top_y;
             }
             PdfBlock::Image { data, w, h } => {
@@ -158,7 +145,7 @@ pub fn export_pdf_bytes_with_options(
                 let draw_w = (w as f32) * scale;
                 let draw_h = (h as f32) * scale;
                 if y - draw_h < bottom_y {
-                    flush_page(&mut pages, &mut cur_stream, &mut cur_images);
+                    flush_body_page(&mut body_pages, &mut cur_stream, &mut cur_images);
                     y = top_y;
                 }
                 let img_idx = images.len();
@@ -177,14 +164,20 @@ pub fn export_pdf_bytes_with_options(
                     y -= 8.0;
                 }
                 let wrapped = wrap_text_lines(&text, head_max_chars);
+                // Widow control: keep heading with at least one line of following content
+                let needed_h = (wrapped.len() as f32) * head_line_h + body_line_h;
+                if y - needed_h < bottom_y && y < top_y - 1.0 {
+                    flush_body_page(&mut body_pages, &mut cur_stream, &mut cur_images);
+                    y = top_y;
+                }
                 let mut recorded_outline = false;
                 for line in wrapped {
                     if y - head_line_h < bottom_y {
-                        flush_page(&mut pages, &mut cur_stream, &mut cur_images);
+                        flush_body_page(&mut body_pages, &mut cur_stream, &mut cur_images);
                         y = top_y;
                     }
                     if !recorded_outline {
-                        outlines.push((text.clone(), pages.len()));
+                        outlines.push((text.clone(), body_pages.len()));
                         recorded_outline = true;
                     }
                     let escaped = pdf_escape_winansi(&line);
@@ -197,9 +190,14 @@ pub fn export_pdf_bytes_with_options(
             }
             PdfBlock::Paragraph(text) => {
                 let wrapped = wrap_text_lines(&text, body_max_chars);
+                // Orphan control: if paragraph has >= 2 lines and < 2 lines fit, move whole paragraph
+                if wrapped.len() >= 2 && y - (body_line_h * 2.0) < bottom_y && y < top_y - 1.0 {
+                    flush_body_page(&mut body_pages, &mut cur_stream, &mut cur_images);
+                    y = top_y;
+                }
                 for line in wrapped {
                     if y - body_line_h < bottom_y {
-                        flush_page(&mut pages, &mut cur_stream, &mut cur_images);
+                        flush_body_page(&mut body_pages, &mut cur_stream, &mut cur_images);
                         y = top_y;
                     }
                     let escaped = pdf_escape_winansi(&line);
@@ -210,17 +208,115 @@ pub fn export_pdf_bytes_with_options(
                 }
                 y -= 5.0;
             }
+            PdfBlock::Table(rows) => {
+                let row_h = body_line_h + 6.0;
+                for (r_idx, row) in rows.iter().enumerate() {
+                    if row.is_empty() {
+                        continue;
+                    }
+                    if y - row_h < bottom_y {
+                        flush_body_page(&mut body_pages, &mut cur_stream, &mut cur_images);
+                        y = top_y;
+                    }
+                    let cols = row.len().max(1);
+                    let col_w = usable_w / cols as f32;
+                    let cell_y = y - body_font_size - 2.0;
+                    let row_bot = y - row_h;
+                    // Draw row border
+                    cur_stream.push_str(&format!(
+                        "0.75 w 0.75 0.75 0.75 RG {margin_x:.1} {row_bot:.1} {usable_w:.1} {row_h:.1} re S 0 0 0 RG\n"
+                    ));
+                    let font = if r_idx == 0 { "/F2" } else { "/F1" };
+                    let max_cell_chars =
+                        ((col_w - 8.0) / (body_font_size * 0.52)).max(6.0) as usize;
+                    for (c_idx, cell) in row.iter().enumerate() {
+                        let cx = margin_x + (c_idx as f32) * col_w + 4.0;
+                        let truncated: String = cell.chars().take(max_cell_chars).collect();
+                        let escaped = pdf_escape_winansi(&truncated);
+                        cur_stream.push_str(&format!(
+                            "BT {font} {body_font_size:.1} Tf {cx:.1} {cell_y:.1} Td ({escaped}) Tj ET\n"
+                        ));
+                    }
+                    y -= row_h;
+                }
+                y -= 8.0;
+            }
         }
     }
-    flush_page(&mut pages, &mut cur_stream, &mut cur_images);
-    if pages.is_empty() {
-        pages.push(PdfPage {
+    flush_body_page(&mut body_pages, &mut cur_stream, &mut cur_images);
+    if body_pages.is_empty() {
+        body_pages.push(PdfPage {
             stream: format!(
                 "BT /F2 {head_font_size:.1} Tf {margin_x:.1} {top_y:.1} Td ({}) Tj ET\n",
                 pdf_escape_winansi(title)
             ),
             images: Vec::new(),
         });
+    }
+
+    // Pass 2: Build Table of Contents pages (when multi-chapter) and stamp headers/footers.
+    let mut toc_pages: Vec<PdfPage> = Vec::new();
+    let include_toc = book.spine().len() > 1 && outlines.len() > 1;
+    let est_toc_pages = if include_toc {
+        let lines_per_page = ((top_y - bottom_y) / body_line_h).max(10.0) as usize;
+        outlines
+            .len()
+            .div_ceil(lines_per_page.saturating_sub(2).max(1))
+    } else {
+        0
+    };
+
+    if include_toc {
+        let mut toc_stream = format!(
+            "BT /F2 {head_font_size:.1} Tf {margin_x:.1} {top_y:.1} Td (Table of Contents) Tj ET\n"
+        );
+        let mut ty = top_y - head_line_h - 8.0;
+        for (heading, body_page_idx) in &outlines {
+            if ty - body_line_h < bottom_y {
+                toc_pages.push(PdfPage {
+                    stream: std::mem::take(&mut toc_stream),
+                    images: Vec::new(),
+                });
+                ty = top_y;
+            }
+            let display_page = body_page_idx + est_toc_pages + 1;
+            let short_title: String = heading
+                .chars()
+                .take(body_max_chars.saturating_sub(8))
+                .collect();
+            let line = format!("{short_title} .... {display_page}");
+            let escaped = pdf_escape_winansi(&line);
+            toc_stream.push_str(&format!(
+                "BT /F1 {body_font_size:.1} Tf {margin_x:.1} {ty:.1} Td ({escaped}) Tj ET\n"
+            ));
+            ty -= body_line_h;
+        }
+        if !toc_stream.is_empty() {
+            toc_pages.push(PdfPage {
+                stream: toc_stream,
+                images: Vec::new(),
+            });
+        }
+        let actual_toc_pages = toc_pages.len();
+        for (_, page_idx) in &mut outlines {
+            *page_idx += actual_toc_pages;
+        }
+    }
+
+    let mut pages = toc_pages;
+    pages.extend(body_pages);
+    let total_pages = pages.len();
+    let header_title: String = title.chars().take(60).collect();
+    let header_escaped = pdf_escape_winansi(&header_title);
+    for (idx, page) in pages.iter_mut().enumerate() {
+        let page_num = idx + 1;
+        let header_y = page_h - (margin_x * 0.55).max(16.0);
+        let footer_y = (margin_x * 0.45).max(14.0);
+        page.stream.push_str(&format!(
+            "BT /F1 8.5 Tf {margin_x:.1} {header_y:.1} Td ({header_escaped}) Tj ET\n\
+             BT /F1 8.5 Tf {:.1} {footer_y:.1} Td (Page {page_num} of {total_pages}) Tj ET\n",
+            page_w / 2.0 - 24.0
+        ));
     }
 
     // Object numbering:
@@ -443,7 +539,7 @@ fn parse_jpeg_dimensions(data: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-fn extract_pdf_blocks(nodes: &[DomNode], out: &mut Vec<(bool, String)>) {
+fn extract_pdf_blocks(nodes: &[DomNode], out: &mut Vec<PdfBlock>) {
     for node in nodes {
         let DomNode::Element {
             tag_name, children, ..
@@ -464,7 +560,14 @@ fn extract_pdf_blocks(nodes: &[DomNode], out: &mut Vec<(bool, String)>) {
                 collect_text(children, &mut t);
                 let clean = collapse_ws(&t).trim().to_string();
                 if !clean.is_empty() {
-                    out.push((true, clean));
+                    out.push(PdfBlock::Heading(clean));
+                }
+            }
+            "table" => {
+                let mut rows = Vec::new();
+                collect_pdf_table_rows(children, &mut rows);
+                if !rows.is_empty() {
+                    out.push(PdfBlock::Table(rows));
                 }
             }
             "p" | "li" | "blockquote" | "pre" | "tr" | "dt" | "dd" | "figcaption" => {
@@ -473,7 +576,7 @@ fn extract_pdf_blocks(nodes: &[DomNode], out: &mut Vec<(bool, String)>) {
                 let clean = collapse_ws(&t).trim().to_string();
                 if !clean.is_empty() {
                     let prefix = if tag == "li" { "- " } else { "" };
-                    out.push((false, format!("{prefix}{clean}")));
+                    out.push(PdfBlock::Paragraph(format!("{prefix}{clean}")));
                 }
             }
             _ => {
@@ -484,10 +587,45 @@ fn extract_pdf_blocks(nodes: &[DomNode], out: &mut Vec<(bool, String)>) {
                     collect_text(children, &mut t);
                     let clean = collapse_ws(&t).trim().to_string();
                     if !clean.is_empty() {
-                        out.push((false, clean));
+                        out.push(PdfBlock::Paragraph(clean));
                     }
                 }
             }
+        }
+    }
+}
+
+fn collect_pdf_table_rows(nodes: &[DomNode], rows: &mut Vec<Vec<String>>) {
+    for node in nodes {
+        let DomNode::Element {
+            tag_name, children, ..
+        } = node
+        else {
+            continue;
+        };
+        let tag = tag_name.to_ascii_lowercase();
+        if tag == "tr" {
+            let mut row = Vec::new();
+            for cell_node in children {
+                if let DomNode::Element {
+                    tag_name: ctag,
+                    children: cchildren,
+                    ..
+                } = cell_node
+                {
+                    let ct = ctag.to_ascii_lowercase();
+                    if ct == "td" || ct == "th" {
+                        let mut t = String::new();
+                        collect_text(cchildren, &mut t);
+                        row.push(collapse_ws(&t).trim().to_string());
+                    }
+                }
+            }
+            if !row.is_empty() {
+                rows.push(row);
+            }
+        } else {
+            collect_pdf_table_rows(children, rows);
         }
     }
 }

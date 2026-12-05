@@ -793,6 +793,35 @@ impl Book {
         &self.page_list
     }
 
+    /// Compute Adobe Digital Editions (ADE) 1024-byte synthetic page entries across the spine.
+    pub fn ade_page_map(&self) -> Vec<crate::locations::AdePageEntry> {
+        let lens: Vec<usize> = (0..self.sections.len())
+            .map(|idx| self.get_section(idx).map(|s| s.raw_html.len()).unwrap_or(0))
+            .collect();
+        crate::locations::Locations::ade_pages_from_section_bytes(&lens)
+    }
+
+    /// Total number of ADE 1024-byte synthetic pages in this book.
+    pub fn ade_page_count(&self) -> usize {
+        self.ade_page_map().len()
+    }
+
+    /// Render a spine section sanitized against hostile scripts/trackers and styled with
+    /// Readium CSS theme & typography settings (preserving MathML and inline SVG).
+    pub fn render_sanitized_section(
+        &self,
+        spine_index: usize,
+        sanitize: &crate::sanitizer::SanitizeOptions,
+        typography: &crate::sanitizer::TypographySettings,
+    ) -> Result<String, EbookError> {
+        let sec = self.get_section(spine_index)?;
+        Ok(crate::sanitizer::render_section_for_reader(
+            &sec.processed_html,
+            sanitize,
+            typography,
+        ))
+    }
+
     /// Retrieve cover image bytes and mime type (E7 Fix: fall back to cover_id in manifest).
     pub fn cover_image(&self) -> Option<(Vec<u8>, &'static str)> {
         let target_href = self.opf.metadata.cover_href.clone().or_else(|| {
@@ -1840,6 +1869,11 @@ impl Book {
         crate::treesitter::TreeSitterEngine::extract_code_blocks(self)
     }
 
+    /// Build an offline X-Ray entity & glossary index with CFI mentions across the book.
+    pub fn build_xray(&self, max_entities: usize) -> crate::xray::XRayIndex {
+        crate::xray::XRayExtractor::extract(self, max_entities)
+    }
+
     /// Perform deep case-insensitive search across Table of Contents nodes at any depth level.
     pub fn search_toc(&self, query: &str) -> Vec<crate::nav::TocSearchResult> {
         crate::nav::NavPoint::search(&self.toc, query)
@@ -2149,6 +2183,16 @@ impl Book {
         let mut cloned = self.clone();
         crate::optimizer::EpubOptimizer::optimize(&mut cloned, options);
         cloned.export_epub3_bytes()
+    }
+
+    /// Run a [`crate::pipeline::TransformPipeline`] on a cloned copy and export to `format` with [`ConversionOptions`].
+    pub fn export_format_bytes_with_pipeline(
+        &self,
+        format: &str,
+        options: &ConversionOptions,
+        pipeline: &crate::pipeline::TransformPipeline,
+    ) -> Result<Vec<u8>, EbookError> {
+        crate::pipeline::export_with_pipeline(self, format, options, pipeline)
     }
 
     /// Export loaded eBook to any supported output format with custom [`ConversionOptions`].

@@ -240,6 +240,44 @@ impl WasmBook {
         serde_json::to_string(&locator).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
+    /// Render a sanitized section HTML with Readium CSS theme & typography settings (preserving MathML and SVG).
+    pub fn render_sanitized_section(
+        &self,
+        index: usize,
+        theme: &str,
+        font_size_pct: u16,
+        line_height: f32,
+        bionic_reading: bool,
+    ) -> Result<String, JsValue> {
+        let typography = crate::sanitizer::TypographySettings {
+            theme: crate::sanitizer::ThemeMode::from_str_lossy(theme),
+            font_size_pct,
+            line_height,
+            bionic_reading,
+            ..Default::default()
+        };
+        let sanitize = crate::sanitizer::SanitizeOptions::default();
+        self.inner
+            .render_sanitized_section(index, &sanitize, &typography)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Extract offline X-Ray entities and CFI mentions as JSON string.
+    pub fn get_xray_json(&self, max_entities: usize) -> Result<String, JsValue> {
+        let xray = self.inner.build_xray(max_entities);
+        serde_json::to_string(&xray).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Total ADE 1024-byte synthetic page count.
+    pub fn get_ade_page_count(&self) -> usize {
+        self.inner.ade_page_count()
+    }
+
+    /// Get EPUB 3 / NCX print page-list items as JSON string.
+    pub fn get_page_list_json(&self) -> Result<String, JsValue> {
+        serde_json::to_string(self.inner.page_list()).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
     /// Get standalone zero-dependency `<ebook-reader>` HTMLElement Web Component JS definition string.
     ///
     /// The `src` attribute is escaped before interpolation into an HTML template literal: the
@@ -266,4 +304,35 @@ if (!customElements.get('ebook-reader')) {
 "#
         .to_string()
     }
+}
+
+/// Compare two EPUB CFIs in canonical reading order (-1, 0, or 1).
+#[cfg(feature = "wasm")]
+#[wasm_bindgen]
+pub fn compare_cfi(a: &str, b: &str) -> Result<i32, JsValue> {
+    let ca = Cfi::parse(a).map_err(|e| JsValue::from_str(&e))?;
+    let cb = Cfi::parse(b).map_err(|e| JsValue::from_str(&e))?;
+    Ok(match ca.compare(&cb) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    })
+}
+
+/// Return `true` if `container` CFI range contains `target` CFI.
+#[cfg(feature = "wasm")]
+#[wasm_bindgen]
+pub fn cfi_contains(container: &str, target: &str) -> Result<bool, JsValue> {
+    let c = Cfi::parse(container).map_err(|e| JsValue::from_str(&e))?;
+    let t = Cfi::parse(target).map_err(|e| JsValue::from_str(&e))?;
+    Ok(c.contains(&t))
+}
+
+/// Return `true` if two CFIs or CFI ranges intersect.
+#[cfg(feature = "wasm")]
+#[wasm_bindgen]
+pub fn cfi_overlaps(a: &str, b: &str) -> Result<bool, JsValue> {
+    let ca = Cfi::parse(a).map_err(|e| JsValue::from_str(&e))?;
+    let cb = Cfi::parse(b).map_err(|e| JsValue::from_str(&e))?;
+    Ok(ca.overlaps(&cb))
 }
