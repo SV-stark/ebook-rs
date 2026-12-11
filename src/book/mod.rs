@@ -1,9 +1,17 @@
+#[cfg(feature = "async")]
+pub mod async_api;
+mod cache;
+mod options;
+
+pub use cache::{BookCacheState, RenderCacheKey};
+pub use options::{BookOpenOptions, ConversionOptions};
+
 use crate::Cfi;
 use crate::annotations::AnnotationManager;
 use crate::archive::EpubArchive;
 use crate::deobfuscate::FontDeobfuscator;
 use crate::error::EbookError;
-use crate::layout::{AssetDeliveryStrategy, RenditionLayout};
+use crate::layout::RenditionLayout;
 use crate::locations::Locations;
 use crate::metadata::{ManifestItem, Metadata, PageProgressionDirection, SpineItem};
 use crate::nav::{Landmark, NavPoint, PageListItem, parse_nav_xhtml, parse_ncx};
@@ -11,97 +19,11 @@ use crate::opf::parse_opf;
 use crate::search::{SearchEngine, SearchResult};
 use crate::section::Section;
 use ahash::AHashMap;
-use std::collections::VecDeque;
+use cache::{HydratedSectionCache, RenderCache};
 use std::path::Path;
 use std::sync::Arc;
 
 pub type BeforeDisplayHook = Arc<dyn Fn(&mut String, &str) + Send + Sync>;
-
-/// Key for an entry in [`Book`]'s bounded render cache.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RenderCacheKey {
-    /// Spine index of the section this rendering belongs to.
-    pub index: usize,
-    /// Value of `Book::layout.allow_scripted_content` when the rendering was produced.
-    pub allow_scripted_content: bool,
-    /// Asset delivery strategy used when the rendering was produced.
-    pub asset_delivery: AssetDeliveryStrategy,
-    /// Whether RTL `dir="rtl"` injection was active.
-    pub is_rtl: bool,
-    /// Number of `before_display_hooks` that were applied.
-    pub hook_count: usize,
-    /// Length of the section's `raw_html`, so a changed source never hits a stale entry.
-    pub source_len: usize,
-}
-
-/// Bounded FIFO render cache for processed section HTML.
-#[derive(Default, Clone)]
-pub(crate) struct RenderCache {
-    entries: AHashMap<RenderCacheKey, String>,
-    order: VecDeque<RenderCacheKey>,
-}
-
-impl RenderCache {
-    fn get(&self, key: &RenderCacheKey) -> Option<&String> {
-        self.entries.get(key)
-    }
-
-    fn insert(&mut self, key: RenderCacheKey, value: String) {
-        if self.entries.contains_key(&key) {
-            self.entries.insert(key, value);
-            return;
-        }
-        while self.entries.len() >= MAX_RENDER_CACHE_ENTRIES {
-            if let Some(oldest) = self.order.pop_front() {
-                self.entries.remove(&oldest);
-            } else {
-                break;
-            }
-        }
-        self.order.push_back(key);
-        self.entries.insert(key, value);
-    }
-
-    fn clear(&mut self) {
-        self.entries.clear();
-        self.order.clear();
-    }
-}
-
-/// Bounded FIFO cache for lazily-hydrated raw section data, preventing repeated
-/// decompression of the same spine entry from exhausting `EpubArchive::lazy_budget`.
-#[derive(Default, Clone)]
-pub(crate) struct HydratedSectionCache {
-    entries: AHashMap<usize, Section>,
-    order: VecDeque<usize>,
-}
-
-impl HydratedSectionCache {
-    fn get(&self, index: usize) -> Option<&Section> {
-        self.entries.get(&index)
-    }
-
-    fn insert(&mut self, index: usize, section: Section) {
-        if self.entries.contains_key(&index) {
-            self.entries.insert(index, section);
-            return;
-        }
-        while self.entries.len() >= MAX_HYDRATED_CACHE_ENTRIES {
-            if let Some(oldest) = self.order.pop_front() {
-                self.entries.remove(&oldest);
-            } else {
-                break;
-            }
-        }
-        self.order.push_back(index);
-        self.entries.insert(index, section);
-    }
-
-    fn clear(&mut self) {
-        self.entries.clear();
-        self.order.clear();
-    }
-}
 
 /// Main Book Core API engine.
 pub struct Book {
@@ -125,11 +47,6 @@ pub struct Book {
     pub(crate) render_cache: parking_lot::Mutex<RenderCache>,
     pub(crate) hydrated_cache: parking_lot::Mutex<HydratedSectionCache>,
 }
-
-/// Maximum number of rendered sections retained in [`Book::render_cache`].
-const MAX_RENDER_CACHE_ENTRIES: usize = 64;
-/// Maximum number of lazily-hydrated sections retained in [`Book::hydrated_cache`].
-const MAX_HYDRATED_CACHE_ENTRIES: usize = 128;
 
 impl Clone for Book {
     fn clone(&self) -> Self {
@@ -156,6 +73,12 @@ impl Clone for Book {
 }
 
 impl Book {
+    /// Returns a [`BookOpenOptions`] builder for opening a book with custom options
+    /// (passphrase, lazy hydration, title fallback, or memory-mapped I/O).
+    pub fn options() -> BookOpenOptions {
+        BookOpenOptions::new()
+    }
+
     /// Load an EPUB, KEPUB, MOBI, AZW3, KFX, FB2, LIT, CBZ, PDF, ODT, DOCX, RTF, HTML, HTMLZ, TXTZ, OEB, ZIP, TCR, TXT, or MD book from a file or OEB directory path.
     pub fn from_file<P: AsRef<Path>>(path: P) -> Result<Self, EbookError> {
         let p = path.as_ref();
@@ -2269,74 +2192,6 @@ impl Book {
 }
 
 /// Configuration options for format conversions via [`Book::export_format_bytes_with_options`].
-#[derive(Debug, Clone)]
-pub struct ConversionOptions {
-    pub title: Option<String>,
-    pub author: Option<String>,
-    pub cover_image: Option<(Vec<u8>, String)>,
-    pub extra_css: Option<String>,
-    pub pdf_page_width: f32,
-    pub pdf_page_height: f32,
-    pub pdf_margin: f32,
-    pub pdf_font_size: f32,
-    pub optimize_epub: bool,
-}
-
-impl Default for ConversionOptions {
-    fn default() -> Self {
-        Self {
-            title: None,
-            author: None,
-            cover_image: None,
-            extra_css: None,
-            pdf_page_width: 612.0,
-            pdf_page_height: 792.0,
-            pdf_margin: 54.0,
-            pdf_font_size: 11.0,
-            optimize_epub: false,
-        }
-    }
-}
-
-impl ConversionOptions {
-    pub fn new() -> Self {
-        Self::default()
-    }
-    pub fn with_title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-    pub fn with_author(mut self, author: impl Into<String>) -> Self {
-        self.author = Some(author.into());
-        self
-    }
-    pub fn with_cover_image(mut self, bytes: Vec<u8>, ext: impl Into<String>) -> Self {
-        self.cover_image = Some((bytes, ext.into()));
-        self
-    }
-    pub fn with_extra_css(mut self, css: impl Into<String>) -> Self {
-        self.extra_css = Some(css.into());
-        self
-    }
-    pub fn with_pdf_page_size(mut self, width: f32, height: f32) -> Self {
-        self.pdf_page_width = width;
-        self.pdf_page_height = height;
-        self
-    }
-    pub fn with_pdf_margin(mut self, margin: f32) -> Self {
-        self.pdf_margin = margin;
-        self
-    }
-    pub fn with_pdf_font_size(mut self, font_size: f32) -> Self {
-        self.pdf_font_size = font_size;
-        self
-    }
-    pub fn with_optimize_epub(mut self, optimize: bool) -> Self {
-        self.optimize_epub = optimize;
-        self
-    }
-}
-
 fn inject_rtl_dir(html: &mut String) {
     let low = html.to_ascii_lowercase();
     if low.contains("dir=\"rtl\"") || low.contains("dir='rtl'") || low.contains("dir=\"ltr\"") {
@@ -2533,71 +2388,4 @@ fn extract_plain_text_context(
         plain_text[b1..b2].to_string(),
         plain_text[b2..b3].to_string(),
     )
-}
-
-/// Serializable cache representation of a `Book` state for `zstd` compressed state caching.
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct BookCacheState {
-    pub opf: crate::opf::OpfPackage,
-    pub toc: Vec<NavPoint>,
-    pub landmarks: Vec<Landmark>,
-    pub page_list: Vec<PageListItem>,
-    pub sections: Vec<Section>,
-    pub locations: Locations,
-    pub layout: RenditionLayout,
-    pub archive_files: AHashMap<String, Vec<u8>>,
-    pub annotations: AnnotationManager,
-    pub media_overlays: AHashMap<String, crate::media_overlay::MediaOverlayPackage>,
-}
-
-// ─── Async API (requires `async` feature + tokio) ──────────────────────────
-
-/// Non-blocking async eBook loading API.
-/// These functions require the `async` feature and a tokio runtime.
-#[cfg(feature = "async")]
-pub mod async_api {
-    use super::Book;
-    use crate::error::EbookError;
-    use std::path::Path;
-
-    /// Asynchronously load an eBook from a filesystem path.
-    /// Uses `tokio::fs::read` for non-blocking I/O — ideal for async server handlers.
-    ///
-    /// # Example
-    /// ```ignore
-    /// let book = ebook_rs::book::async_api::from_file_async("book.epub").await?;
-    /// ```
-    pub async fn from_file_async<P: AsRef<Path>>(path: P) -> Result<Book, EbookError> {
-        let p = path.as_ref();
-        let bytes = tokio::fs::read(p)
-            .await
-            .map_err(|e| EbookError::Io(format!("Async read failed for {}: {}", p.display(), e)))?;
-        let filename = p
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("eBook")
-            .to_string();
-        tokio::task::spawn_blocking(move || Book::from_bytes_with_title(&bytes, &filename))
-            .await
-            .map_err(|e| EbookError::Custom(format!("Async book parse task failed: {}", e)))?
-    }
-
-    /// Asynchronously load an eBook by reading bytes via any async reader.
-    /// Returns a parsed `Book` or a descriptive error.
-    pub async fn from_bytes_async(bytes: Vec<u8>) -> Result<Book, EbookError> {
-        tokio::task::spawn_blocking(move || Book::from_bytes(&bytes))
-            .await
-            .map_err(|e| EbookError::Custom(format!("Async book parse task failed: {}", e)))?
-    }
-
-    /// Asynchronously lazy-load a section by index.
-    /// Parses and processes one section without blocking the async runtime.
-    pub async fn load_section_lazy_async(
-        book: std::sync::Arc<Book>,
-        index: usize,
-    ) -> Result<super::super::section::Section, EbookError> {
-        tokio::task::spawn_blocking(move || book.load_section_lazy(index))
-            .await
-            .map_err(|e| EbookError::Custom(format!("Async section load task failed: {}", e)))?
-    }
 }

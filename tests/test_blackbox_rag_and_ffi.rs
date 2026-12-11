@@ -26,6 +26,7 @@ fn test_blackbox_rag_chunking_engine() {
     assert_eq!(first.book_author, "SV-Stark");
 }
 
+#[cfg(feature = "ffi")]
 #[test]
 fn test_blackbox_c_ffi_bindings() {
     use ebook_rs::ffi::*;
@@ -67,6 +68,7 @@ fn test_blackbox_c_ffi_bindings() {
     }
 }
 
+#[cfg(feature = "ffi")]
 #[test]
 fn test_blackbox_c_ffi_concurrent_access() {
     use ebook_rs::ffi::*;
@@ -101,6 +103,7 @@ fn test_blackbox_c_ffi_concurrent_access() {
     }
 }
 
+#[cfg(feature = "ffi")]
 fn h_val_as_ptr(val: usize) -> ebook_rs::ffi::CBookHandle {
     val as ebook_rs::ffi::CBookHandle
 }

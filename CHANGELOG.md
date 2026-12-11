@@ -5,6 +5,28 @@ All notable changes to `ebook-rs` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2026-12-11
+
+### Added
+
+- **Developer Ergonomics & `docs.rs` Support (`src/lib.rs`, `src/book/options.rs`, `src/error.rs`, `Cargo.toml`)**:
+  - Added crate-level `//!` documentation with quick-start examples, feature-flag reference, `pub mod prelude`, and `[package.metadata.docs.rs]` (`doc_auto_cfg`) configuration.
+  - Added `BookOpenOptions` builder (`Book::options()`) supporting `.passphrase(...)`, `.title_fallback(...)`, `.lazy(...)`, `.mmap(...)`, `.open_file(...)`, `.open_bytes(...)`, and `.open_reader(...)`.
+  - Added `ebook_rs::Result<T>` alias, `#[must_use]` on `EbookError`, and `EbookError` inspection helpers (`message()`, `is_io()`, `is_drm()`, `is_not_found()`, `is_invalid_format()`, `is_corrupted()`).
+  - Added opt-in `ffi` Cargo feature gating `pub mod ffi` (`src/ffi.rs`) and FFI blackbox tests.
+
+### Changed
+
+- **Modular `src/book/` Layout & `lexopt` CLI (`src/book/`, `src/main.rs`, `Cargo.toml`)**:
+  - Split `src/book.rs` into focused submodules: `src/book/mod.rs`, `src/book/options.rs`, `src/book/cache.rs`, and `src/book/async_api.rs`.
+  - Refactored `src/main.rs` CLI argument parsing to use `lexopt` (attached to the `server` feature) for clean flag/positional validation and `--help` handling.
+
+### Fixed
+
+- **CI & Fuzzing Workflows (`.github/workflows/fuzz-stress.yml`, `src/python.rs`)**:
+  - Fixed `cargo-fuzz` invocation in `.github/workflows/fuzz-stress.yml` to run from the repository root so `fuzz/Cargo.toml` resolves properly.
+  - Added `#[allow(clippy::needless_pass_by_value)]` to `PyBook::open` in `src/python.rs` (required by PyO3 `FromPyObject` for `PathBuf`).
+
 ## [0.21.0] - 2026-12-05
 
 ### Added

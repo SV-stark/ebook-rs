@@ -66,6 +66,7 @@ impl PyBook {
     ///
     /// Supports EPUB 2/3, KFX, MOBI, AZW3, FB2, LIT, CBZ, PDF, ODT, TXT, MD.
     #[staticmethod]
+    #[allow(clippy::needless_pass_by_value)] // PyO3 requires owned PathBuf for FromPyObject conversion
     pub fn open(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Self> {
         py.detach(|| Book::from_file(&path))
             .map(|book| PyBook { inner: book })

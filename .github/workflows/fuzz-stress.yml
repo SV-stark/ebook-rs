@@ -72,6 +72,4 @@ jobs:
           done
 
       - name: Run Coverage-Guided Fuzzing (10 minutes)
-        run: |
-          cd fuzz
-          cargo +nightly fuzz run fuzz_from_bytes -- -max_total_time=600 -rss_limit_mb=4096
+        run: cargo +nightly fuzz run fuzz_from_bytes -- -max_total_time=600 -rss_limit_mb=4096

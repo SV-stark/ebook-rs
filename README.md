@@ -209,7 +209,7 @@ Add `ebook-rs` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-ebook-rs = "0.21.0"
+ebook-rs = "0.21.1"
 ```
 
 Or install via `cargo`:
@@ -229,15 +229,18 @@ pip install ebook-rs
 ## 🚀 Quick Start (Rust)
 
 ```rust
-use ebook_rs::{Book, SearchEngine, RagChunkConfig};
+use ebook_rs::prelude::*;
+use ebook_rs::RagChunkConfig;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // 1. Open any eBook file (EPUB, MOBI, KFX, PDF, FB2, CBZ, TXT, MD)
+fn main() -> Result<()> {
+    // 1. Open any eBook file (EPUB, MOBI, KFX, PDF, FB2, CBZ, TXT, MD, ...)
     let book = Book::from_file("books/alice.epub")?;
+    // Or configure passphrase / lazy hydration / mmap via the builder:
+    // let book = Book::options().passphrase("secret").lazy(true).open_file("protected.epub")?;
 
     println!("📖 Title: {}", book.metadata().title);
     println!("✍️ Author: {}", book.metadata().creators.join(", "));
-    println!("📚 Total Sections: {}", book.sections.len());
+    println!("📚 Total Sections: {}", book.sections().len());
 
     // 2. Read chapter section content
     let section = book.get_section(0)?;

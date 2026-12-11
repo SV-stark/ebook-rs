@@ -1,8 +1,12 @@
 use std::fmt;
 
+/// Convenience `Result` type alias for `ebook-rs` operations.
+pub type Result<T> = std::result::Result<T, EbookError>;
+
 /// Strongly-typed error enum for `ebook-rs` operations and multi-format parsers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
+#[must_use]
 pub enum EbookError {
     /// File or stream input/output error.
     Io(String),
@@ -20,6 +24,53 @@ pub enum EbookError {
     NotFound(String),
     /// General or custom operation error message.
     Custom(String),
+}
+
+impl EbookError {
+    /// Returns the underlying human-readable error message.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        match self {
+            EbookError::Io(msg)
+            | EbookError::Xml(msg)
+            | EbookError::Zip(msg)
+            | EbookError::DrmProtected(msg)
+            | EbookError::InvalidFormat(msg)
+            | EbookError::CorruptedData(msg)
+            | EbookError::NotFound(msg)
+            | EbookError::Custom(msg) => msg,
+        }
+    }
+
+    /// Returns `true` if this is an [`EbookError::Io`] variant.
+    #[must_use]
+    pub const fn is_io(&self) -> bool {
+        matches!(self, EbookError::Io(_))
+    }
+
+    /// Returns `true` if this is an [`EbookError::DrmProtected`] variant.
+    #[must_use]
+    pub const fn is_drm(&self) -> bool {
+        matches!(self, EbookError::DrmProtected(_))
+    }
+
+    /// Returns `true` if this is an [`EbookError::NotFound`] variant.
+    #[must_use]
+    pub const fn is_not_found(&self) -> bool {
+        matches!(self, EbookError::NotFound(_))
+    }
+
+    /// Returns `true` if this is an [`EbookError::InvalidFormat`] variant.
+    #[must_use]
+    pub const fn is_invalid_format(&self) -> bool {
+        matches!(self, EbookError::InvalidFormat(_))
+    }
+
+    /// Returns `true` if this is an [`EbookError::CorruptedData`] variant.
+    #[must_use]
+    pub const fn is_corrupted(&self) -> bool {
+        matches!(self, EbookError::CorruptedData(_))
+    }
 }
 
 impl fmt::Display for EbookError {

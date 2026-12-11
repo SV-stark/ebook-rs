@@ -1,3 +1,61 @@
+//! # `ebook-rs`
+//!
+//! High-performance, pure-Rust multi-format eBook parsing, conversion, and reader engine
+//! supporting EPUB 2/3, KEPUB, KFX, MOBI, AZW3, FB2, LIT, CBZ, PDF, DOCX, ODT, RTF,
+//! PPTX, HTML, TXT, Markdown, Typst, AsciiDoc, Org, RST, and LaTeX.
+//!
+//! ## Quick Start
+//!
+//! ```no_run
+//! use ebook_rs::prelude::*;
+//!
+//! fn main() -> Result<()> {
+//!     let book = Book::from_file("book.epub")?;
+//!     println!("Title: {}", book.metadata().title);
+//!     println!("Sections: {}", book.sections().len());
+//!
+//!     for hit in book.search("whale").into_iter().take(5) {
+//!         println!("[{}] {}", hit.cfi, hit.snippet);
+//!     }
+//!     Ok(())
+//! }
+//! ```
+//!
+//! ## Opening with Options
+//!
+//! Use [`Book::options()`] ([`BookOpenOptions`]) when you need an LCP passphrase, lazy section
+//! hydration, a fallback title, or memory-mapped I/O:
+//!
+//! ```no_run
+//! use ebook_rs::Book;
+//!
+//! let book = Book::options()
+//!     .passphrase("my-secret")
+//!     .lazy(true)
+//!     .open_file("protected.epub")?;
+//! # Ok::<(), ebook_rs::EbookError>(())
+//! ```
+//!
+//! ## Feature Flags
+//!
+//! | Feature | Default | Description |
+//! |---|---|---|
+//! | `server` | yes | Built-in HTTP reader server, web UI, and `ebook-rs` CLI (`tiny_http`, `url`, `lexopt`) |
+//! | `opds` | yes | OPDS 1.2 Atom & OPDS 2.0 JSON catalog client/server |
+//! | `parallel` | yes | Parallel section processing via `rayon` |
+//! | `mmap` | yes | Memory-mapped file opening via `memmap2` |
+//! | `mcp` | yes | Built-in 18-tool Model Context Protocol server |
+//! | `ffi` | no | C ABI (`extern "C"`) bindings in [`ffi`] |
+//! | `pdf` | no | PDF input parsing via `unpdf` (pure-Rust PDF output is always enabled) |
+//! | `async` | no | Tokio-backed non-blocking loaders in [`book::async_api`] |
+//! | `wasm` | no | `wasm-bindgen` browser bindings |
+//! | `python` | no | PyO3 Python extension module |
+//! | `uniffi` | no | Mozilla UniFFI mobile bindings |
+//! | `zstd` | no | Zstd-compressed `BookCacheState` serialization (links `zstd-sys`) |
+//! | `mimalloc` | no | `mimalloc` global allocator for the CLI binary (links `libmimalloc-sys`) |
+
+#![cfg_attr(docsrs, feature(doc_auto_cfg))]
+
 pub mod analytics;
 pub mod annotations;
 pub mod archive;
@@ -11,6 +69,7 @@ pub mod docx;
 pub mod dom;
 pub mod error;
 pub mod fb2;
+#[cfg(feature = "ffi")]
 pub mod ffi;
 pub mod fingerprint;
 pub mod footnote;
@@ -66,7 +125,7 @@ pub use mcp::{
 pub use analytics::ReadingAnalytics;
 pub use annotations::{Annotation, AnnotationManager, AnnotationType};
 pub use archive::{EpubArchive, HttpRangeRequest};
-pub use book::{Book, ConversionOptions, RenderCacheKey};
+pub use book::{Book, BookOpenOptions, ConversionOptions, RenderCacheKey};
 pub use cbz::CbzBook;
 pub use cfi::{Cfi, CfiDomTarget, CfiOffset, CfiPath, CfiStep};
 pub use citation::{CitationExporter, CitationStyle};
@@ -80,7 +139,7 @@ pub use dom::{
     DomNode, EbookDomTree, decode_bytes_with_encoding, decode_html_entities,
     sanitize_and_repair_xml,
 };
-pub use error::EbookError;
+pub use error::{EbookError, Result};
 pub use fb2::Fb2Book;
 pub use fingerprint::{BookFingerprint, FingerprintGenerator};
 pub use footnote::Footnote;
@@ -147,3 +206,13 @@ pub use wasm::WasmBook;
 
 #[cfg(feature = "uniffi")]
 uniffi::setup_scaffolding!();
+
+/// Convenient re-exports for common `ebook-rs` workflows.
+pub mod prelude {
+    pub use crate::book::{Book, BookOpenOptions, ConversionOptions};
+    pub use crate::error::{EbookError, Result};
+    pub use crate::layout::{RenditionLayout, Theme};
+    pub use crate::metadata::Metadata;
+    pub use crate::search::SearchResult;
+    pub use crate::section::Section;
+}

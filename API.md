@@ -75,10 +75,16 @@
 ### Opening eBooks (All 30 Supported Input Formats)
 
 ```rust
-use ebook_rs::Book;
+use ebook_rs::prelude::*;
 
 // Auto-detects and loads any supported format from a file path (or OEB directory / .opf)
 let book = Book::from_file("sample.docx")?;
+
+// Or use the BookOpenOptions builder for passphrase, lazy hydration, fallback title, or mmap:
+let lazy_lcp_book = Book::options()
+    .passphrase("user_passphrase")
+    .lazy(true)
+    .open_file("protected.epub")?;
 
 // Open lazily from a file path (sections hydrated on demand)
 let lazy_book = Book::from_file_lazy("large.epub")?;
@@ -94,6 +100,21 @@ let book = Book::from_bytes_with_title(&bytes, "Custom Title")?;
 // Load from any Read + Seek stream (up to 2 GiB safety limit)
 let file = std::fs::File::open("sample.epub")?;
 let book = Book::from_reader(file)?;
+```
+
+### Error Handling (`ebook_rs::EbookError`, `ebook_rs::Result`)
+
+```rust
+use ebook_rs::prelude::*;
+
+fn load(path: &str) -> Result<Book> {
+    Book::from_file(path).map_err(|err| {
+        if err.is_drm() {
+            eprintln!("DRM-protected book: {}", err.message());
+        }
+        err
+    })
+}
 ```
 
 ### Render Cache (`book.render_cache`, `RenderCacheKey`)
