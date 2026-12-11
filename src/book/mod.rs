@@ -92,22 +92,30 @@ impl Book {
         let bytes = std::fs::read(p).map_err(|e| {
             EbookError::Io(format!("Failed to read ebook file {}: {}", p.display(), e))
         })?;
-        let filename = p
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("Comic Book");
+        Self::from_file_bytes_with_fallback(p, &bytes)
+    }
+
+    fn from_file_bytes_with_fallback(p: &Path, bytes: &[u8]) -> Result<Self, EbookError> {
+        let filename = p.file_stem().and_then(|s| s.to_str()).unwrap_or("eBook");
         if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
             let ext_l = ext.to_ascii_lowercase();
             match ext_l.as_str() {
-                "typ" | "typst" => return crate::formats::parse_typst(&bytes, filename),
-                "adoc" | "asciidoc" => return crate::formats::parse_adoc(&bytes, filename),
-                "org" => return crate::formats::parse_org(&bytes, filename),
-                "rst" => return crate::formats::parse_rst(&bytes, filename),
-                "tex" | "latex" => return crate::formats::parse_tex(&bytes, filename),
+                "typ" | "typst" => return crate::formats::parse_typst(bytes, filename),
+                "adoc" | "asciidoc" => return crate::formats::parse_adoc(bytes, filename),
+                "org" => return crate::formats::parse_org(bytes, filename),
+                "rst" => return crate::formats::parse_rst(bytes, filename),
+                "tex" | "latex" => return crate::formats::parse_tex(bytes, filename),
                 _ => {}
             }
         }
-        Self::from_bytes_with_title(&bytes, filename)
+        let mut book = Self::from_bytes_with_title(bytes, "eBook")?;
+        if matches!(
+            book.opf.metadata.title.as_str(),
+            "eBook" | "Untitled" | "TXT Book" | "MD Book"
+        ) {
+            book.opf.metadata.title = filename.to_string();
+        }
+        Ok(book)
     }
 
     /// Open an eBook from a file path with an optional Readium LCP passphrase.
@@ -1876,19 +1884,7 @@ impl Book {
             memmap2::Mmap::map(&file)
                 .map_err(|e| EbookError::Io(format!("Failed to memory-map file: {}", e)))?
         };
-        let filename = p.file_stem().and_then(|s| s.to_str()).unwrap_or("eBook");
-        if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
-            let ext_l = ext.to_ascii_lowercase();
-            match ext_l.as_str() {
-                "typ" | "typst" => return crate::formats::parse_typst(&mmap, filename),
-                "adoc" | "asciidoc" => return crate::formats::parse_adoc(&mmap, filename),
-                "org" => return crate::formats::parse_org(&mmap, filename),
-                "rst" => return crate::formats::parse_rst(&mmap, filename),
-                "tex" | "latex" => return crate::formats::parse_tex(&mmap, filename),
-                _ => {}
-            }
-        }
-        Self::from_bytes_with_title(&mmap, filename)
+        Self::from_file_bytes_with_fallback(p, &mmap)
     }
 
     /// Export any loaded eBook (EPUB, MOBI, AZW3, FB2, LIT, CBZ, PDF, ODT, TXT, MD) as a clean,
