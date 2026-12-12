@@ -1,6 +1,6 @@
 {
   "name": "@svstark/ebook-rs-reader",
-  "version": "0.21.1",
+  "version": "0.21.2",
   "description": "Drop-in Web Component (<ebook-view>) and SVG Overlayer powered by ebook-rs WASM — supports EPUB, KFX, MOBI, AZW3, FB2, PDF, DOCX, MathML, SVG, Readium Locators, and offline X-Ray.",
   "type": "module",
   "main": "./src/index.js",

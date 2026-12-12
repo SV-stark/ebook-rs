@@ -209,7 +209,7 @@ Add `ebook-rs` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-ebook-rs = "0.21.1"
+ebook-rs = "0.21.2"
 ```
 
 Or install via `cargo`:

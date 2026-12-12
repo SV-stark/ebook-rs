@@ -5,6 +5,18 @@ All notable changes to `ebook-rs` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.2] - 2026-12-12
+
+### Fixed
+
+- **Embedded Title Precedence on File & Mmap Loading (`src/book/mod.rs`)**:
+  - Extracted `Book::from_file_bytes_with_fallback` (shared by `Book::from_file` and `Book::from_mmap`) so embedded/Markdown H1 titles take precedence over the filename stem fallback (`test_blackbox_mmap_file_reading`).
+
+### Changed
+
+- **Dependency & Security Updates (`Cargo.lock`)**:
+  - Updated `serde_json` (`1.0.154` → `1.0.157`, resolving `RUSTSEC-2026-0659`, `RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`), `serde` (`1.0.230`), `pin-project-lite` (`0.2.19`), and transitive dependencies via `cargo update`.
+
 ## [0.21.1] - 2026-12-11
 
 ### Added
