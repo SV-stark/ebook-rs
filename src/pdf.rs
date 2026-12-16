@@ -361,7 +361,7 @@ pub fn reflow_two_column_markdown(md: &str) -> String {
     result_lines.join("\n")
 }
 
-/// If a PDF's `/Pages` tree uses indirect `/Kids N G R` references (which `unpdf` 0.51
+/// If a PDF's `/Pages` tree uses indirect `/Kids N G R` references (which `unpdf`
 /// does not dereference in `scan_page_tree`), append a standard PDF incremental update
 /// that inlines the resolved `/Kids [...]` array on affected `/Pages` objects.
 #[cfg(feature = "pdf")]

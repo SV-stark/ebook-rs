@@ -95,7 +95,7 @@ impl HydratedSectionCache {
     }
 }
 
-/// Serializable cache representation of a `Book` state for `zstd` compressed state caching.
+/// Serializable cache representation of a `Book` state for compressed state caching.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct BookCacheState {
     pub opf: crate::opf::OpfPackage,

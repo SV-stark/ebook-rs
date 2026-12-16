@@ -5,6 +5,21 @@ All notable changes to `ebook-rs` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-16
+
+### Changed
+
+- **MSRV Raised to Rust 1.92 (`Cargo.toml`, `README.md`)**:
+  - Bumped `rust-version` from `1.88` to `1.92` (README badge updated to match).
+- **Dependency Upgrades (`Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `src/python.rs`)**:
+  - Upgraded `unpdf` (`0.51` → `0.57.1`), `uniffi` (`0.28` → `0.33.0`), `pyo3` (`0.29` → `0.30.1` with `abi3-py39` and Python `>=3.9`), `getrandom` (`0.3` → `0.4.4`), `zip` (`9.7.3` → `9.9.0`), `aes` (`0.9.2` → `0.9.4`), `hayro-jbig2` (`0.3.0` → `0.3.1`), `zlib-rs` (`0.6.9` → `0.6.10`), and `jobserver` (`0.1.35` → `0.1.36`).
+  - Removed deprecated `skip_from_py_object` from `PySection` in `src/python.rs` (now default in `pyo3 0.30`).
+
+### Removed
+
+- **Deprecated `zstd` Feature & Legacy Cache APIs (`Cargo.toml`, `dist-workspace.toml`, `src/book/mod.rs`)**:
+  - Removed the deprecated `zstd` Cargo feature (and `zstd`/`zstd-safe`/`zstd-sys` C dependency) along with `Book::export_zstd_cache` and `Book::from_zstd_cache`; pure-Rust `Book::export_cache` / `Book::from_cache` (`flate2`/`zlib-rs`) remains the standard state cache API.
+
 ## [0.21.2] - 2026-12-12
 
 ### Fixed

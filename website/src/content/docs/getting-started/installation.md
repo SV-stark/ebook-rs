@@ -26,7 +26,6 @@ cargo add ebook-rs
 | `mcp` | Native Model Context Protocol (MCP) JSON-RPC server | ✅ Yes |
 | `parallel` | Multi-threaded rayon parsing & search | ✅ Yes |
 | `mmap` | Memory-mapped I/O reader for giant files | ✅ Yes |
-| `zstd` | High-compression state caching (`zstd`) | ✅ Yes |
 | `opds` | OPDS 1.2 / 2.0 catalog feeds | ✅ Yes |
 | `python` | PyO3 Python bindings | ❌ No |
 | `wasm` | WebAssembly (`wasm-bindgen`) bindings | ❌ No |

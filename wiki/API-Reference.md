@@ -104,7 +104,7 @@ Section HTML utilities in `ebook_rs::section`: `extract_plain_text`, `sanitize_h
 
 ### 6. Optimization, Caching, Overlays & Cross-Language Bindings
 - **Lossless EPUB 3 Optimizer**: `EpubOptimizer::optimize(&mut book, &EpubOptimizerOptions::default())` and `book.export_optimized_epub3_bytes(&options)`.
-- **Pure-Rust State Cache**: `book.export_cache()` / `Book::from_cache(&bytes)` (`flate2`/`zlib-rs`; legacy `export_zstd_cache` / `from_zstd_cache` are deprecated under the opt-in `zstd` feature).
+- **Pure-Rust State Cache**: `book.export_cache()` / `Book::from_cache(&bytes)` (`flate2`/`zlib-rs`).
 - **EPUB 3 Media Overlays & LCP DRM**: `book.media_overlays()`, `book.media_overlay_for_section(idx)`, `MediaOverlayPackage`, `LcpLicense` (`validate_passphrase`, `encryption.content_key`), `LcpEncryptionMap`, `LcpDecryptor::decrypt_resource`, and `Book::from_file_with_passphrase` / `Book::from_bytes_with_passphrase`.
 - **Lazy Hydration & Async I/O**: `Book::from_file_lazy(path)`, `book.get_section_raw(idx)`, `book.load_section_lazy(idx)`, `book.hydrate_all_sections()`, `book.get_all_sections_hydrated()`, and `ebook_rs::book::async_api::{from_file_async, from_bytes_async, load_section_lazy_async}`.
 - **WebPub, OPDS Feeds & Sample Builder**: `book.to_webpub_manifest()` (recursive `toc`, non-spine `resources`, `identifier`/`description`), `OpdsFeed::parse_atom_xml`, `OpdsFeed::parse_json` (`modified`, `images`, `navigation`, `groups`), and `sample_builder::generate_sample_epub()`.

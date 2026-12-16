@@ -155,7 +155,7 @@ impl RenditionLayout {
         };
 
         // Sanitize both the family and the URL. `set_custom_font` sanitizes on the way in, but
-        // these are public fields and can also arrive via `Deserialize` (e.g. a zstd cache).
+        // these are public fields and can also arrive via `Deserialize` (e.g. a cache).
         let custom_family = self
             .custom_font_family
             .as_deref()

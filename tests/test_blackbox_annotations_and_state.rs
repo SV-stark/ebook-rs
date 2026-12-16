@@ -58,26 +58,6 @@ fn test_blackbox_state_caching() {
     );
 }
 
-#[cfg(feature = "zstd")]
-#[allow(deprecated)]
-#[test]
-fn test_blackbox_zstd_state_caching() {
-    let md = "# Cache Test\nSection 1 text.\n\n# Chapter 2\nSection 2 text.";
-    let book = TxtBook::parse(md.as_bytes(), "Cache Test", true).unwrap();
-
-    let compressed_zstd = book.export_zstd_cache().expect("Zstd compression error");
-    assert!(!compressed_zstd.is_empty());
-
-    let restored =
-        ebook_rs::Book::from_zstd_cache(&compressed_zstd).expect("Zstd decompression error");
-    assert!(!restored.metadata().title.is_empty());
-    assert_eq!(restored.sections().len(), 2);
-    assert_eq!(
-        restored.sections()[0].plain_text,
-        book.sections()[0].plain_text
-    );
-}
-
 #[test]
 fn test_blackbox_book_fingerprint() {
     let md = "# Fingerprint Test\nUnique content for SHA-256 fingerprint hash verification.";

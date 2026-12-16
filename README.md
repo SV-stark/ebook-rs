@@ -11,7 +11,7 @@
 [![Documentation](https://img.shields.io/badge/docs-sv--stark.github.io%2Febook--rs-0284c7?style=flat-square&logo=gitbook&logoColor=white)](https://sv-stark.github.io/ebook-rs/)
 [![CI Build Status](https://img.shields.io/github/actions/workflow/status/SV-stark/ebook-rs/ci.yml?branch=main&style=flat-square&label=build)](https://github.com/SV-stark/ebook-rs/actions)
 [![Fuzzing & Chaos Resilience](https://img.shields.io/badge/Fuzzing-Continuous%20libFuzzer%20%2B%20Chaos-informational?style=flat-square&logo=rust)](https://github.com/SV-stark/ebook-rs/actions)
-[![Rust Edition](https://img.shields.io/badge/rust-2024%20%7C%201.88%2B-informational?style=flat-square&logo=rust)](https://www.rust-lang.org/)
+[![Rust Edition](https://img.shields.io/badge/rust-2024%20%7C%201.92%2B-informational?style=flat-square&logo=rust)](https://www.rust-lang.org/)
 [![License: MIT](https://img.shields.io/crates/l/ebook-rs.svg?style=flat-square&color=green)](LICENSE)
 
 *Pure Rust multi-format eBook engine supporting **30 input & 28 output formats** (**EPUB 2/3, KEPUB, KFX, MOBI, AZW3, PDB, FB2, LIT, CBZ, PDF, DOCX, ODT, RTF, PPTX, HTML, HTMLZ, TXT, TXTZ, MD, OEB, ZIP, TCR, PMLZ, RB, Typst, AsciiDoc, Org, RST, LaTeX**) featuring Mozilla UniFFI mobile bindings, Readium CFI range algebra & ADE pages, Hostile-EPUB sanitizer (MathML/SVG preserved), Offline X-Ray & StarDict/FreeDict/MDict dictionaries, `TransformPipeline`, `BookPool` + `ByteSource` range streaming, `LibraryIndex` cross-book search, CRDT `SyncState` + KOReader sync, OPDS 1.2/2.0 client & server feeds, Python/WASM/`<ebook-view>` bindings, and a 18-tool MCP server.*
@@ -209,7 +209,7 @@ Add `ebook-rs` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-ebook-rs = "0.21.2"
+ebook-rs = "0.22.0"
 ```
 
 Or install via `cargo`:
@@ -218,7 +218,7 @@ Or install via `cargo`:
 cargo add ebook-rs
 ```
 
-For Python projects:
+For Python projects (Python 3.9+):
 
 ```bash
 pip install ebook-rs

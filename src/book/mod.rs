@@ -974,31 +974,6 @@ impl Book {
         Self::from_cache_reader(decoder)
     }
 
-    /// Compresses and serializes the parsed `Book` state into a `zstd`-compressed byte buffer (`Vec<u8>`).
-    /// This enables sub-millisecond instant caching and restoration of parsed books.
-    #[cfg(feature = "zstd")]
-    #[deprecated(
-        since = "0.19.4",
-        note = "Use `Book::export_cache` (pure-Rust flate2/zlib-rs) instead; `zstd` is no longer a default feature."
-    )]
-    pub fn export_zstd_cache(&self) -> Result<Vec<u8>, EbookError> {
-        let json_bytes = self.to_cache_json()?;
-        zstd::encode_all(&json_bytes[..], 3)
-            .map_err(|e| EbookError::Io(format!("Zstd compression failed: {}", e)))
-    }
-
-    /// Deserializes and restores a `Book` state from a `zstd`-compressed byte buffer (`&[u8]`).
-    #[cfg(feature = "zstd")]
-    #[deprecated(
-        since = "0.19.4",
-        note = "Use `Book::from_cache` (pure-Rust flate2/zlib-rs) instead; `zstd` is no longer a default feature."
-    )]
-    pub fn from_zstd_cache(zstd_bytes: &[u8]) -> Result<Self, EbookError> {
-        let decoder = zstd::Decoder::new(zstd_bytes)
-            .map_err(|e| EbookError::Io(format!("Zstd decompression failed: {}", e)))?;
-        Self::from_cache_reader(decoder)
-    }
-
     /// Retrieve tokenized TTS words with character range offsets for SpeechSynthesis word synchronization.
     pub fn get_tts_tokens(
         &self,

@@ -51,7 +51,6 @@
 //! | `wasm` | no | `wasm-bindgen` browser bindings |
 //! | `python` | no | PyO3 Python extension module |
 //! | `uniffi` | no | Mozilla UniFFI mobile bindings |
-//! | `zstd` | no | Zstd-compressed `BookCacheState` serialization (links `zstd-sys`) |
 //! | `mimalloc` | no | `mimalloc` global allocator for the CLI binary (links `libmimalloc-sys`) |
 
 #![cfg_attr(docsrs, feature(doc_auto_cfg))]

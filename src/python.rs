@@ -9,7 +9,7 @@ use pyo3::exceptions::{PyKeyError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 
 /// Python representation of an eBook Chapter Section.
-#[pyclass(name = "Section", skip_from_py_object)]
+#[pyclass(name = "Section")]
 #[derive(Clone)]
 pub struct PySection {
     inner: Section,

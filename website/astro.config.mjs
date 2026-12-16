@@ -57,7 +57,6 @@ export default defineConfig({
           items: [
             { label: 'Universal EPUB 3 Exporter', slug: 'exporters/epub3' },
             { label: 'Amazon KFX Exporter', slug: 'exporters/kfx' },
-            { label: 'Zstd State Caching', slug: 'exporters/zstd' },
             { label: 'CSS & Resource Optimizer', slug: 'exporters/optimizer' },
           ],
         },
