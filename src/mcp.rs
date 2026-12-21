@@ -228,7 +228,7 @@ fn normalize_lexically(path: &Path) -> PathBuf {
     out
 }
 
-pub fn get_cached_mcp_book(
+pub fn cached_mcp_book(
     path: &str,
     sandbox_root: Option<&Path>,
 ) -> Result<Arc<Book>, Box<dyn std::error::Error>> {
@@ -285,7 +285,10 @@ pub struct JsonRpcRequest {
 ///
 /// `sandbox_root` confines every filesystem-touching tool to that directory. Tools that read or
 /// write arbitrary paths are refused when it is `None`.
-#[allow(clippy::needless_pass_by_value)] // Public API takes owned Option<PathBuf>
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "public API takes owned Option<PathBuf>"
+)]
 pub fn run_mcp_server(
     sandbox_root: Option<std::path::PathBuf>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -964,7 +967,7 @@ fn handle_resource_read(
         if let Some(idx) = rest.rfind('/') {
             let (path, sub) = rest.split_at(idx);
             let sub = &sub[1..];
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             if sub == "metadata" {
                 let meta = serde_json::to_string_pretty(book.metadata())?;
                 return Ok((uri.to_string(), meta, "application/json".to_string()));
@@ -1016,7 +1019,7 @@ fn handle_prompt_get(
         .get("path")
         .and_then(|v| v.as_str())
         .ok_or("Missing required prompt argument 'path'")?;
-    let book = get_cached_mcp_book(path, sandbox_root)?;
+    let book = cached_mcp_book(path, sandbox_root)?;
     let meta = book.metadata();
 
     match prompt_name {
@@ -1116,7 +1119,7 @@ fn handle_tool_call(
                 .get("path")
                 .and_then(|v| v.as_str())
                 .ok_or("Missing required argument 'path'")?;
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             let meta = book.metadata();
             let mut result_json = serde_json::to_value(meta)?;
             if let Some(obj) = result_json.as_object_mut() {
@@ -1133,7 +1136,7 @@ fn handle_tool_call(
                 .get("path")
                 .and_then(|v| v.as_str())
                 .ok_or("Missing required argument 'path'")?;
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             Ok(serde_json::to_string_pretty(book.toc())?)
         }
         "read_section" => {
@@ -1141,7 +1144,7 @@ fn handle_tool_call(
                 .get("path")
                 .and_then(|v| v.as_str())
                 .ok_or("Missing required argument 'path'")?;
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
 
             let format = args
                 .get("format")
@@ -1194,7 +1197,7 @@ fn handle_tool_call(
             }
 
             let section = book
-                .get_section(target_index)
+                .section(target_index)
                 .map_err(|e| format!("Failed to load section {target_index}: {e}"))?;
             let cfi_anchor = crate::cfi::Cfi::from_spine_index(target_index, None, 0).to_string();
             let approx_tokens = section.plain_text.len() / 4;
@@ -1242,9 +1245,14 @@ fn handle_tool_call(
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
 
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             // Cap inside the engine; truncating afterwards still materializes every match.
-            let results = book.search_with_options(query, case_sensitive, Some(max_results));
+            let sensitivity = if case_sensitive {
+                crate::search::CaseSensitivity::Sensitive
+            } else {
+                crate::search::CaseSensitivity::Insensitive
+            };
+            let results = book.search_with_options(query, sensitivity, Some(max_results));
             Ok(serde_json::to_string_pretty(&results)?)
         }
         "chunk_book_for_rag" => {
@@ -1266,7 +1274,7 @@ fn handle_tool_call(
                     .min(RagChunkConfig::MAX_OVERLAP_TOKENS as u64) as usize;
             let query_rank = args.get("query_rank").and_then(|v| v.as_str());
 
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             let config = RagChunkConfig {
                 max_tokens,
                 overlap_tokens,
@@ -1399,8 +1407,8 @@ fn handle_tool_call(
                 if let Some(css) = args.get("extra_css").and_then(|v| v.as_str()) {
                     options = options.with_extra_css(css);
                 }
-                if let Some(opt) = args.get("optimize_epub").and_then(|v| v.as_bool()) {
-                    options = options.with_optimize_epub(opt);
+                if args.get("optimize_epub").and_then(|v| v.as_bool()) == Some(true) {
+                    options = options.with_optimize_epub();
                 }
                 if let Some(font_size) = args.get("pdf_font_size").and_then(|v| v.as_f64()) {
                     options = options.with_pdf_font_size(font_size.clamp(4.0, 72.0) as f32);
@@ -1457,7 +1465,7 @@ fn handle_tool_call(
                 .unwrap_or(100_000)
                 .min(2_000_000) as usize;
 
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             let bytes = book.export_format_bytes(&fmt)?;
             let text = String::from_utf8_lossy(&bytes);
             if text.chars().count() > max_chars {
@@ -1528,7 +1536,7 @@ fn handle_tool_call(
                     .unwrap_or(20)
                     .min(crate::search::ABSOLUTE_MAX_RESULTS as u64) as usize;
 
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             let results = book.search_regex_limited(pattern, Some(max_results))?;
             Ok(serde_json::to_string_pretty(&results)?)
         }
@@ -1537,7 +1545,7 @@ fn handle_tool_call(
                 .get("path")
                 .and_then(|v| v.as_str())
                 .ok_or("Missing required argument 'path'")?;
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             if let Some(idx) = args.get("section_index").and_then(|v| v.as_u64()) {
                 let idx = idx as usize;
                 if idx >= book.sections.len() {
@@ -1577,7 +1585,7 @@ fn handle_tool_call(
                 .and_then(|v| v.as_u64())
                 .unwrap_or(250)
                 .clamp(50, 1000) as u32;
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             if let Some(idx) = args.get("section_index").and_then(|v| v.as_u64()) {
                 let idx = idx as usize;
                 if idx >= book.sections.len() {
@@ -1589,7 +1597,7 @@ fn handle_tool_call(
                     .into());
                 }
                 let section = book
-                    .get_section(idx)
+                    .section(idx)
                     .map_err(|e| format!("Failed to load section {idx}: {e}"))?;
                 let analytics =
                     crate::analytics::ReadingAnalytics::analyze_text(&section.plain_text);
@@ -1600,7 +1608,7 @@ fn handle_tool_call(
             } else {
                 let mut combined = String::new();
                 for idx in 0..book.sections.len() {
-                    if let Ok(sec) = book.get_section(idx) {
+                    if let Ok(sec) = book.section(idx) {
                         if !combined.is_empty() {
                             combined.push('\n');
                         }
@@ -1623,7 +1631,7 @@ fn handle_tool_call(
                 .get("path")
                 .and_then(|v| v.as_str())
                 .ok_or("Missing required argument 'path'")?;
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             if let Some(prog) = args.get("total_progression").and_then(|v| v.as_f64()) {
                 let locator = book.locator_from_progression(prog.clamp(0.0, 1.0))?;
                 Ok(serde_json::to_string_pretty(&locator)?)
@@ -1654,7 +1662,7 @@ fn handle_tool_call(
                 .and_then(|v| v.as_str())
                 .unwrap_or("all")
                 .to_ascii_lowercase();
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             let fingerprint = book.fingerprint();
             let result = match style.as_str() {
                 "bibtex" => json!({ "bibtex": book.to_bibtex(), "fingerprint": fingerprint }),
@@ -1688,7 +1696,7 @@ fn handle_tool_call(
                 .and_then(|v| v.as_u64())
                 .unwrap_or(100)
                 .clamp(1, 1000) as usize;
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             let mut blocks = book.extract_code_blocks();
             if let Some(lang) = language {
                 blocks.retain(|b| b.language.eq_ignore_ascii_case(lang));
@@ -1751,7 +1759,7 @@ fn handle_tool_call(
                 .get("path")
                 .and_then(|v| v.as_str())
                 .ok_or("Missing required argument 'path'")?;
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             let manifest = book.to_webpub_manifest();
             Ok(serde_json::to_string_pretty(&manifest)?)
         }
@@ -1765,7 +1773,7 @@ fn handle_tool_call(
                 .and_then(|v| v.as_u64())
                 .unwrap_or(50)
                 .clamp(1, 500) as usize;
-            let book = get_cached_mcp_book(path, sandbox_root)?;
+            let book = cached_mcp_book(path, sandbox_root)?;
             let xray = book.build_xray(max_entities);
             Ok(serde_json::to_string_pretty(&xray)?)
         }
@@ -1918,12 +1926,11 @@ mod tests {
             .to_string();
 
         // First call populates cache
-        let b1 = get_cached_mcp_book(&name, Some(sandbox)).expect("Failed first book load");
+        let b1 = cached_mcp_book(&name, Some(sandbox)).expect("Failed first book load");
         assert_eq!(b1.metadata().title, "The Rustonomicon & EBook-RS Guide");
 
         // Second call retrieves from cache
-        let b2 =
-            get_cached_mcp_book(&name, Some(sandbox)).expect("Failed second book load from cache");
+        let b2 = cached_mcp_book(&name, Some(sandbox)).expect("Failed second book load from cache");
         assert_eq!(b2.metadata().title, b1.metadata().title);
 
         let _ = std::fs::remove_file(test_epub_path);
@@ -1933,7 +1940,7 @@ mod tests {
     /// untrusted caller cannot turn a `path` argument into arbitrary local file access.
     #[test]
     fn test_filesystem_tools_disabled_without_sandbox() {
-        assert!(get_cached_mcp_book("anything.epub", None).is_err());
+        assert!(cached_mcp_book("anything.epub", None).is_err());
         assert!(resolve_sandboxed_path(None, "/etc/passwd").is_err());
     }
 

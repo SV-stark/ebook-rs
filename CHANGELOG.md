@@ -5,6 +5,38 @@ All notable changes to `ebook-rs` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-21
+
+### Changed
+
+- **Typed `EbookError` Across Core Public APIs (Breaking)**:
+  - Migrated 25 core `pub fn`s from `Result<_, String>` to `Result<_, EbookError>` using semantic error variants (`InvalidFormat`, `Xml`, `Zip`, `Io`, `DrmProtected`, `Custom`) across `src/annotations.rs`, `src/cfi.rs`, `src/dom.rs`, `src/lcp.rs`, `src/media_overlay.rs`, `src/nav.rs`, `src/opds.rs`, `src/opf.rs`, `src/sample_builder.rs`, `src/server.rs`, `src/validator.rs`, `src/webpub.rs`, `src/kfx/container.rs`, `src/kfx/ion.rs`, and `src/kfx/writer.rs`.
+  - Simplified internal call sites in `src/archive.rs` and `src/book/mod.rs` to propagate `EbookError` directly with `?`.
+- **Replaced Core `bool` Parameters with Explicit Types & Builders (Breaking)**:
+  - Added `CaseSensitivity::{Insensitive, Sensitive}` (re-exported at the crate root) and updated `SearchEngine::search`, `SearchEngine::search_limited`, and `Book::search_with_options` to accept `CaseSensitivity` instead of `bool`.
+  - Replaced `bool` builder setters on `BookOpenOptions` and `ConversionOptions` with `enable_lazy()`, `enable_mmap()`, and `with_optimize_epub()`.
+- **Removed `get_` Prefix from Core Rust Getters (Breaking)**:
+  - Renamed `Book` getters (`resource_bytes`, `tts_tokens`, `tts_section_html`, `section_raw`, `all_sections_hydrated`, `section`, `section_by_href`, `section_by_cfi`, `section_and_offset_by_cfi`, `merged_stylesheet`, `synthetic_spread`) and updated all call sites across `src/` and `tests/`.
+  - Renamed `EpubArchive::opf_path`, `EpubArchive::mime_type`, `KfxContainer::entry_payload`, `IonValue::field`, and `cached_mcp_book`.
+- **Removed `Arc` from `ReaderServer::with_mcp_registry` (Breaking)**:
+  - `ReaderServer::with_mcp_registry` now accepts `McpToolRegistry` by value and wraps it in `Arc` internally.
+- **Strict Feature Gating for `mcp`, `uniffi_api`, and `wasm` (Breaking)**:
+  - Gated `pub mod mcp` (and its re-exports), `pub mod uniffi_api` (and its re-exports), and `pub mod wasm` behind their matching Cargo features in `src/lib.rs`, and added `"mcp"` to the `server` feature in `Cargo.toml`.
+  - Gated `UniBook` test cases behind `#[cfg(feature = "uniffi")]` in `tests/test_blackbox_advanced_features_v16.rs` and `tests/test_blackbox_cfi_and_locations.rs`.
+- **Removed Leaked Third-Party Return Type**:
+  - Narrowed `dom::parse_xml_document` from `pub` to `pub(crate)` so `roxmltree::Document` is no longer exposed in the public API.
+- **Lint Suppressions**:
+  - Replaced 15 `#[allow(clippy::...)]` attributes with `#[expect(clippy::..., reason = "...")]` and removed 2 stale suppressions (`dom_to_docx` and `dom_to_fb2`).
+
+### Fixed
+
+- **Removed Unnecessary `unsafe` & Non-Test `.unwrap()` Calls**:
+  - Replaced `unsafe { std::str::from_utf8_unchecked(...) }` and adjacent `.unwrap()` calls in `src/lit.rs` with safe UTF-8 decoding.
+  - Replaced non-test `.unwrap()` calls in `src/dictionary.rs` and `src/dom.rs` with safe indexing/pattern matching.
+- **Rustdoc & `docs.rs` Warnings**:
+  - Fixed broken intra-doc links to feature-gated `ffi` and `book::async_api` in `src/lib.rs`, updated `feature(doc_auto_cfg)` to `feature(doc_cfg)`, and escaped `Vec<char>` in `src/search.rs`.
+  - Documented the concurrent-truncation contract for `memmap2::Mmap::map` under `# Safety notes` on `Book::from_mmap`.
+
 ## [0.22.0] - 2026-12-16
 
 ### Changed

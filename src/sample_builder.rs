@@ -3,7 +3,11 @@ use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
 /// Creates a valid sample EPUB 3 file with TOC, OPF, NCX, NAV, and chapters for testing.
-pub fn generate_sample_epub() -> Result<Vec<u8>, String> {
+pub fn generate_sample_epub() -> Result<Vec<u8>, crate::error::EbookError> {
+    generate_sample_epub_inner().map_err(crate::error::EbookError::Zip)
+}
+
+fn generate_sample_epub_inner() -> Result<Vec<u8>, String> {
     let mut buf = Vec::new();
     let cursor = Cursor::new(&mut buf);
     let mut zip = ZipWriter::new(cursor);

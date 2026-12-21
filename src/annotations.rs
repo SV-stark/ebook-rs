@@ -112,14 +112,19 @@ impl AnnotationManager {
     }
 
     /// Export annotations as W3C Web Annotation Data Model (JSON-LD) format (F10 Fix).
-    pub fn to_w3c_json(&self) -> Result<String, String> {
+    pub fn to_w3c_json(&self) -> Result<String, crate::error::EbookError> {
         self.to_w3c_json_inner(None)
+            .map_err(crate::error::EbookError::Custom)
     }
 
     /// Export annotations as W3C Web Annotation Data Model (JSON-LD) with a `SpecificResource`
     /// `source` IRI on each target.
-    pub fn to_w3c_json_with_source(&self, source_iri: &str) -> Result<String, String> {
+    pub fn to_w3c_json_with_source(
+        &self,
+        source_iri: &str,
+    ) -> Result<String, crate::error::EbookError> {
         self.to_w3c_json_inner(Some(source_iri))
+            .map_err(crate::error::EbookError::Custom)
     }
 
     fn to_w3c_json_inner(&self, source_iri: Option<&str>) -> Result<String, String> {

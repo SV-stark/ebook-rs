@@ -31,7 +31,7 @@
 //!
 //! let book = Book::options()
 //!     .passphrase("my-secret")
-//!     .lazy(true)
+//!     .enable_lazy()
 //!     .open_file("protected.epub")?;
 //! # Ok::<(), ebook_rs::EbookError>(())
 //! ```
@@ -45,15 +45,15 @@
 //! | `parallel` | yes | Parallel section processing via `rayon` |
 //! | `mmap` | yes | Memory-mapped file opening via `memmap2` |
 //! | `mcp` | yes | Built-in 18-tool Model Context Protocol server |
-//! | `ffi` | no | C ABI (`extern "C"`) bindings in [`ffi`] |
+//! | `ffi` | no | C ABI (`extern "C"`) bindings in `ffi` |
 //! | `pdf` | no | PDF input parsing via `unpdf` (pure-Rust PDF output is always enabled) |
-//! | `async` | no | Tokio-backed non-blocking loaders in [`book::async_api`] |
+//! | `async` | no | Tokio-backed non-blocking loaders in `book::async_api` |
 //! | `wasm` | no | `wasm-bindgen` browser bindings |
 //! | `python` | no | PyO3 Python extension module |
 //! | `uniffi` | no | Mozilla UniFFI mobile bindings |
 //! | `mimalloc` | no | `mimalloc` global allocator for the CLI binary (links `libmimalloc-sys`) |
 
-#![cfg_attr(docsrs, feature(doc_auto_cfg))]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub mod analytics;
 pub mod annotations;
@@ -79,6 +79,7 @@ pub mod lcp;
 pub mod library;
 pub mod lit;
 pub mod locations;
+#[cfg(feature = "mcp")]
 pub mod mcp;
 pub mod media_overlay;
 pub mod metadata;
@@ -105,8 +106,10 @@ pub mod stream_zip;
 pub mod sync;
 pub mod treesitter;
 pub mod txt;
+#[cfg(feature = "uniffi")]
 pub mod uniffi_api;
 pub mod validator;
+#[cfg(feature = "wasm")]
 pub mod wasm;
 pub mod webpub;
 pub mod xray;
@@ -116,6 +119,7 @@ pub mod server;
 #[cfg(feature = "server")]
 pub mod web_ui;
 
+#[cfg(feature = "mcp")]
 pub use mcp::{
     McpTool, McpToolHandler, McpToolRegistry, process_mcp_request,
     process_mcp_request_with_registry, run_mcp_server, run_mcp_server_with_registry,
@@ -184,12 +188,13 @@ pub use sanitizer::{
     remap_css_colors_for_theme, render_section_for_reader, sanitize_xhtml,
     transform_bionic_reading,
 };
-pub use search::{SearchEngine, SearchResult};
+pub use search::{CaseSensitivity, SearchEngine, SearchResult};
 pub use section::{Section, TtsWordToken, inline_stylesheet_rules};
 pub use stream_zip::{ZipEntryLocation, ZipHeaderReader};
 pub use sync::{KoreaderProgress, ReadingPosition, ReadingSession, SyncState, SyncedAnnotation};
 pub use treesitter::{ExtractedCodeBlock, SyntaxHighlightEngine, SyntaxNodeInfo, TreeSitterEngine};
 pub use txt::TxtBook;
+#[cfg(feature = "uniffi")]
 pub use uniffi_api::{UniBook, UniSearchResult, UniSectionSummary};
 pub use validator::{
     EpubValidator, UniversalEpub3Exporter, ValidationError, ValidationReport, ValidationSeverity,

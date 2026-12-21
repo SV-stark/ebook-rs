@@ -156,9 +156,10 @@ impl Book {
     }
 
     /// Export the Readium Webpub Manifest as a JSON string.
-    pub fn to_webpub_json(&self) -> Result<String, String> {
-        serde_json::to_string_pretty(&self.to_webpub_manifest())
-            .map_err(|e| format!("Failed to serialize Webpub manifest: {}", e))
+    pub fn to_webpub_json(&self) -> Result<String, crate::error::EbookError> {
+        serde_json::to_string_pretty(&self.to_webpub_manifest()).map_err(|e| {
+            crate::error::EbookError::Custom(format!("Failed to serialize Webpub manifest: {e}"))
+        })
     }
 }
 

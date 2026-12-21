@@ -42,7 +42,11 @@ pub enum CfiOffset {
 
 impl Cfi {
     /// Parse a CFI string representation into a structured `Cfi`.
-    pub fn parse(cfi_str: &str) -> Result<Self, String> {
+    pub fn parse(cfi_str: &str) -> Result<Self, crate::error::EbookError> {
+        Self::parse_inner(cfi_str).map_err(crate::error::EbookError::InvalidFormat)
+    }
+
+    fn parse_inner(cfi_str: &str) -> Result<Self, String> {
         let clean = cfi_str.trim();
         let payload = if clean.starts_with("epubcfi(") && clean.ends_with(')') {
             &clean[8..clean.len() - 1]
@@ -147,13 +151,15 @@ impl Cfi {
     }
 
     /// Extract the 0-based spine item index from this CFI, returning an error if no indirection step `!` is found (B5 Fix).
-    pub fn try_spine_index(&self) -> Result<usize, String> {
+    pub fn try_spine_index(&self) -> Result<usize, crate::error::EbookError> {
         for step in &self.path.steps {
             if step.indirection && step.index >= 2 {
                 return Ok((step.index / 2) - 1);
             }
         }
-        Err("CFI missing indirection step ('!')".to_string())
+        Err(crate::error::EbookError::InvalidFormat(
+            "CFI missing indirection step ('!')".to_string(),
+        ))
     }
 
     /// Extract the 0-based spine item index from this CFI (defaults to 0 if missing indirection).
@@ -170,7 +176,11 @@ impl Cfi {
     }
 
     /// Create a canonical Range CFI from two point CFIs (`epubcfi(<parent>,<start>,<end>)`).
-    pub fn from_range(start: &Cfi, end: &Cfi) -> Result<Self, String> {
+    pub fn from_range(start: &Cfi, end: &Cfi) -> Result<Self, crate::error::EbookError> {
+        Self::from_range_inner(start, end).map_err(crate::error::EbookError::InvalidFormat)
+    }
+
+    fn from_range_inner(start: &Cfi, end: &Cfi) -> Result<Self, String> {
         let s_path = start.range_start.as_ref().unwrap_or(&start.path);
         let e_path = end.range_end.as_ref().unwrap_or(&end.path);
         let (s, e) = if Self::compare_paths(s_path, e_path) == std::cmp::Ordering::Greater {

@@ -70,12 +70,11 @@ pub struct LcpLicense {
 
 impl LcpLicense {
     /// Parse `META-INF/license.lcpl` JSON content into `LcpLicense`.
-    pub fn parse(lcpl_json: &str) -> Result<Self, String> {
+    pub fn parse(lcpl_json: &str) -> Result<Self, crate::error::EbookError> {
         serde_json::from_str(lcpl_json).map_err(|e| {
-            format!(
-                "Failed to parse Readium LCP license JSON (license.lcpl): {}",
-                e
-            )
+            crate::error::EbookError::InvalidFormat(format!(
+                "Failed to parse Readium LCP license JSON (license.lcpl): {e}"
+            ))
         })
     }
 
@@ -97,7 +96,12 @@ impl LcpLicense {
     }
 
     /// Validate that `passphrase` is non-empty, license is not expired, and `key_check` (if present) matches.
-    pub fn validate_passphrase(&self, passphrase: &str) -> Result<(), String> {
+    pub fn validate_passphrase(&self, passphrase: &str) -> Result<(), crate::error::EbookError> {
+        self.validate_passphrase_inner(passphrase)
+            .map_err(crate::error::EbookError::DrmProtected)
+    }
+
+    fn validate_passphrase_inner(&self, passphrase: &str) -> Result<(), String> {
         if passphrase.trim().is_empty() {
             return Err("Passphrase cannot be empty for Readium LCP protected eBook".to_string());
         }

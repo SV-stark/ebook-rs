@@ -1,6 +1,6 @@
 [package]
 name = "ebook-rs"
-version = "0.22.0"
+version = "0.23.0"
 edition = "2024"
 rust-version = "1.92"
 authors = ["SV-Stark"]
@@ -53,7 +53,7 @@ required-features = ["server"]
 default = ["server", "opds", "parallel", "mmap", "serde", "mcp"]
 mcp = []
 ffi = []
-server = ["dep:tiny_http", "dep:url", "dep:lexopt"]
+server = ["dep:tiny_http", "dep:url", "dep:lexopt", "mcp"]
 wasm = ["dep:wasm-bindgen", "dep:getrandom"]
 python = ["dep:pyo3"]
 opds = []

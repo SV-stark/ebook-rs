@@ -278,13 +278,23 @@ fn search_result_count_is_bounded_during_scan() {
     sec.plain_text = "a ".repeat(20_000);
     sec.plain_text_lower = sec.plain_text.to_ascii_lowercase();
 
-    let results = SearchEngine::search_limited(&[sec], "a", false, Some(100));
+    let results = SearchEngine::search_limited(
+        &[sec],
+        "a",
+        ebook_rs::CaseSensitivity::Insensitive,
+        Some(100),
+    );
     assert_eq!(results.len(), 100);
 
     // The cap is honoured even when a much larger value is requested.
     let sec2 = sample_section();
     let many = vec![sec2; 500];
-    let results2 = SearchEngine::search_limited(&many, "hello", false, Some(10_000));
+    let results2 = SearchEngine::search_limited(
+        &many,
+        "hello",
+        ebook_rs::CaseSensitivity::Insensitive,
+        Some(10_000),
+    );
     assert!(
         results2.len() <= ABSOLUTE_MAX_RESULTS,
         "results must never exceed the absolute ceiling"
@@ -331,7 +341,7 @@ fn dangerous_uri_schemes_are_neutralized_in_sections() {
         );
     }
     // Sanity: the book we just parsed is still renderable.
-    let _ = book.get_section(0);
+    let _ = book.section(0);
 }
 
 /// `RenditionLayout::font_family` is a public field interpolated into an inline `<style>`, and

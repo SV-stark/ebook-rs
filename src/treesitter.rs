@@ -179,7 +179,7 @@ impl SyntaxHighlightEngine {
     /// Extract all embedded code blocks (`<pre><code>` or ``` code ```) from a `Book` instance.
     pub fn extract_code_blocks(book: &Book) -> Vec<ExtractedCodeBlock> {
         let mut blocks = Vec::new();
-        let sections = book.get_all_sections_hydrated();
+        let sections = book.all_sections_hydrated();
 
         for section in &sections {
             let html = &section.raw_html;

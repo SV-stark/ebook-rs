@@ -12,7 +12,7 @@ use std::path::Path;
 ///
 /// let book = Book::options()
 ///     .passphrase("my-secret")
-///     .lazy(true)
+///     .enable_lazy()
 ///     .open_file("protected.epub")?;
 /// # Ok::<(), ebook_rs::EbookError>(())
 /// ```
@@ -45,15 +45,15 @@ impl BookOpenOptions {
     }
 
     /// Enables lazy section hydration for EPUB archives (sections are decompressed on demand).
-    pub fn lazy(mut self, lazy: bool) -> Self {
-        self.lazy = lazy;
+    pub fn enable_lazy(mut self) -> Self {
+        self.lazy = true;
         self
     }
 
     /// Enables memory-mapped file I/O when opening from a file path.
     #[cfg(feature = "mmap")]
-    pub fn mmap(mut self, mmap: bool) -> Self {
-        self.mmap = mmap;
+    pub fn enable_mmap(mut self) -> Self {
+        self.mmap = true;
         self
     }
 
@@ -203,8 +203,8 @@ impl ConversionOptions {
         self.pdf_font_size = font_size;
         self
     }
-    pub fn with_optimize_epub(mut self, optimize: bool) -> Self {
-        self.optimize_epub = optimize;
+    pub fn with_optimize_epub(mut self) -> Self {
+        self.optimize_epub = true;
         self
     }
 }

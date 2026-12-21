@@ -337,9 +337,7 @@ impl Book {
                             .and_then(|s| crate::lcp::LcpLicense::parse(&s).ok());
                         match parsed {
                             Some(license) => {
-                                if let Err(msg) = license.validate_passphrase(pp) {
-                                    return Err(EbookError::DrmProtected(msg));
-                                }
+                                license.validate_passphrase(pp)?;
                                 lcp_license = Some(license);
                             }
                             None => {
@@ -359,9 +357,9 @@ impl Book {
             }
         }
 
-        let opf_path = archive.get_opf_path()?;
+        let opf_path = archive.opf_path()?;
         let opf_xml = archive.read_string(&opf_path)?;
-        let opf = parse_opf(&opf_xml, &opf_path).map_err(EbookError::Xml)?;
+        let opf = parse_opf(&opf_xml, &opf_path)?;
 
         let mut toc = Vec::new();
         let mut landmarks = Vec::new();
@@ -727,7 +725,7 @@ impl Book {
     /// Compute Adobe Digital Editions (ADE) 1024-byte synthetic page entries across the spine.
     pub fn ade_page_map(&self) -> Vec<crate::locations::AdePageEntry> {
         let lens: Vec<usize> = (0..self.sections.len())
-            .map(|idx| self.get_section(idx).map(|s| s.raw_html.len()).unwrap_or(0))
+            .map(|idx| self.section(idx).map(|s| s.raw_html.len()).unwrap_or(0))
             .collect();
         crate::locations::Locations::ade_pages_from_section_bytes(&lens)
     }
@@ -745,7 +743,7 @@ impl Book {
         sanitize: &crate::sanitizer::SanitizeOptions,
         typography: &crate::sanitizer::TypographySettings,
     ) -> Result<String, EbookError> {
-        let sec = self.get_section(spine_index)?;
+        let sec = self.section(spine_index)?;
         Ok(crate::sanitizer::render_section_for_reader(
             &sec.processed_html,
             sanitize,
@@ -764,7 +762,7 @@ impl Book {
         });
 
         if let Some(ref href) = target_href {
-            let mime = EpubArchive::get_mime_type(href);
+            let mime = EpubArchive::mime_type(href);
             if mime.starts_with("image/") {
                 if let Ok(bytes) = self.archive.read_bytes(href) {
                     return Some((bytes, mime));
@@ -780,7 +778,7 @@ impl Book {
                 if let Some(img_src) = extract_first_img_src(&html) {
                     let img_path = crate::archive::resolve_relative_path(base_dir, &img_src);
                     if let Ok(bytes) = self.archive.read_bytes(&img_path) {
-                        let img_mime = EpubArchive::get_mime_type(&img_path);
+                        let img_mime = EpubArchive::mime_type(&img_path);
                         return Some((bytes, img_mime));
                     }
                 }
@@ -791,10 +789,10 @@ impl Book {
 
     /// Retrieve raw resource bytes and MIME type for on-demand HTTP streaming or WASM Blob URL creation.
     /// Automatically applies Readium LCP decryption and IDPF/Adobe font de-obfuscation when needed.
-    pub fn get_resource_bytes(&self, path: &str) -> Result<(Vec<u8>, &'static str), EbookError> {
+    pub fn resource_bytes(&self, path: &str) -> Result<(Vec<u8>, &'static str), EbookError> {
         let clean_path = path.strip_prefix("resource/").unwrap_or(path);
         let bytes = self.read_archive_bytes_decrypted(clean_path)?;
-        let mime = EpubArchive::get_mime_type(clean_path);
+        let mime = EpubArchive::mime_type(clean_path);
         Ok((bytes, mime))
     }
 
@@ -827,7 +825,7 @@ impl Book {
         if !meta_lang.trim().is_empty() {
             return Some(meta_lang.to_string());
         }
-        for sec in self.get_all_sections_hydrated() {
+        for sec in self.all_sections_hydrated() {
             if let Some(lang) = sec.detect_language() {
                 return Some(lang);
             }
@@ -842,7 +840,7 @@ impl Book {
         // cache describing a book with no body content and no assets: the restored book had
         // `raw == ""` / `processed == ""` for every section, zero search hits, zero locations and
         // every non-XML asset missing.
-        let mut sections = self.get_all_sections_hydrated();
+        let mut sections = self.all_sections_hydrated();
         for sec in &mut sections {
             if sec.processed_html == sec.raw_html {
                 sec.processed_html.clear();
@@ -975,17 +973,17 @@ impl Book {
     }
 
     /// Retrieve tokenized TTS words with character range offsets for SpeechSynthesis word synchronization.
-    pub fn get_tts_tokens(
+    pub fn tts_tokens(
         &self,
         index: usize,
     ) -> Result<Vec<crate::section::TtsWordToken>, EbookError> {
-        let section = self.get_section(index)?;
+        let section = self.section(index)?;
         Ok(section.tokenize_tts_words())
     }
 
     /// Retrieve section HTML annotated with `<span id="tts-w-{index}">` tags for live SpeechSynthesis word-by-word visual highlighting.
-    pub fn get_tts_section_html(&self, index: usize) -> Result<String, EbookError> {
-        let section = self.get_section(index)?;
+    pub fn tts_section_html(&self, index: usize) -> Result<String, EbookError> {
+        let section = self.section(index)?;
         Ok(section.to_tts_annotated_html())
     }
 
@@ -1055,7 +1053,7 @@ impl Book {
     }
 
     /// Retrieve a raw section reference without executing rendering resource inlining hooks.
-    pub fn get_section_raw(&self, index: usize) -> Option<&Section> {
+    pub fn section_raw(&self, index: usize) -> Option<&Section> {
         self.sections
             .iter()
             .find(|s| s.index == index)
@@ -1146,7 +1144,7 @@ impl Book {
     }
 
     /// Retrieve all sections with content hydrated on demand (safe for lazy streaming mode).
-    pub fn get_all_sections_hydrated(&self) -> Vec<Section> {
+    pub fn all_sections_hydrated(&self) -> Vec<Section> {
         self.sections
             .iter()
             .map(|s| {
@@ -1158,7 +1156,7 @@ impl Book {
     }
 
     /// Retrieve a section by spine index (applying pre-display hooks and automatic RTL dir="rtl" injection).
-    pub fn get_section(&self, index: usize) -> Result<Section, EbookError> {
+    pub fn section(&self, index: usize) -> Result<Section, EbookError> {
         let mut section = self
             .sections
             .iter()
@@ -1225,7 +1223,7 @@ impl Book {
     }
 
     /// Retrieve section by relative href string (E6 Fix: strict path matching).
-    pub fn get_section_by_href(&self, href: &str) -> Result<Section, EbookError> {
+    pub fn section_by_href(&self, href: &str) -> Result<Section, EbookError> {
         let clean = href.trim();
         let target = clean.split('#').next().unwrap_or(clean);
 
@@ -1235,7 +1233,7 @@ impl Book {
                 || section.href.ends_with(&format!("/{}", target))
                 || section.full_path.ends_with(&format!("/{}", target))
             {
-                return self.get_section(section.index);
+                return self.section(section.index);
             }
         }
         Err(EbookError::NotFound(format!(
@@ -1247,12 +1245,12 @@ impl Book {
     /// Retrieve section for a given CFI string.
     ///
     /// Only the spine index is consumed; the in-section character offset carried by the CFI is
-    /// discarded. Use [`Self::get_section_and_offset_by_cfi`] (or [`Self::resolve_cfi`]) when
+    /// discarded. Use [`Self::section_and_offset_by_cfi`] (or [`Self::resolve_cfi`]) when
     /// restoring an exact reading position.
-    pub fn get_section_by_cfi(&self, cfi_str: &str) -> Result<Section, EbookError> {
-        let cfi = Cfi::parse(cfi_str).map_err(EbookError::InvalidFormat)?;
+    pub fn section_by_cfi(&self, cfi_str: &str) -> Result<Section, EbookError> {
+        let cfi = Cfi::parse(cfi_str)?;
         let spine_idx = cfi.spine_index();
-        self.get_section(spine_idx)
+        self.section(spine_idx)
     }
 
     /// Retrieve a section together with the in-section character offset carried by a CFI.
@@ -1261,20 +1259,17 @@ impl Book {
     /// `plain_text` (the same coordinate space produced by [`Cfi::char_offset`] and consumed by
     /// [`Self::to_readium_locator`]). Enables exact-position restore/scroll without re-parsing
     /// the CFI app-side.
-    pub fn get_section_and_offset_by_cfi(
-        &self,
-        cfi_str: &str,
-    ) -> Result<(Section, usize), EbookError> {
-        let cfi = Cfi::parse(cfi_str).map_err(EbookError::InvalidFormat)?;
+    pub fn section_and_offset_by_cfi(&self, cfi_str: &str) -> Result<(Section, usize), EbookError> {
+        let cfi = Cfi::parse(cfi_str)?;
         let spine_idx = cfi.spine_index();
         let offset = cfi.char_offset();
-        let section = self.get_section(spine_idx)?;
+        let section = self.section(spine_idx)?;
         Ok((section, offset))
     }
 
     /// Resolve a CFI into its section, in-section character offset, and DOM target (CSS selector).
     ///
-    /// Convenience wrapper combining [`Self::get_section_and_offset_by_cfi`] with
+    /// Convenience wrapper combining [`Self::section_and_offset_by_cfi`] with
     /// [`Cfi::resolve_dom_path`] so a renderer can anchor highlights/scroll without re-running
     /// CFI parsing or selector construction itself.
     pub fn resolve_cfi(
@@ -1282,8 +1277,8 @@ impl Book {
         cfi_str: &str,
         html: &str,
     ) -> Result<(Section, usize, crate::cfi::CfiDomTarget), EbookError> {
-        let cfi = Cfi::parse(cfi_str).map_err(EbookError::InvalidFormat)?;
-        let (section, offset) = self.get_section_and_offset_by_cfi(cfi_str)?;
+        let cfi = Cfi::parse(cfi_str)?;
+        let (section, offset) = self.section_and_offset_by_cfi(cfi_str)?;
         let dom = cfi.resolve_dom_path(html).ok_or_else(|| {
             EbookError::NotFound("CFI could not be resolved to a DOM target".to_string())
         })?;
@@ -1295,8 +1290,8 @@ impl Book {
     ///
     /// Enables renderers without data-URI / `<link>` support to obtain the book's CSS directly
     /// instead of relying on `processed_html`.
-    pub fn get_merged_stylesheet(&self) -> String {
-        let sections = self.get_all_sections_hydrated();
+    pub fn merged_stylesheet(&self) -> String {
+        let sections = self.all_sections_hydrated();
         let mut merged = String::new();
         let mut seen_paths = ahash::AHashSet::new();
         for section in &sections {
@@ -1336,18 +1331,22 @@ impl Book {
     /// The cap is enforced during the scan, so a highly common query cannot force allocation of
     /// the full (potentially millions strong) match set.
     pub fn search_limited(&self, query: &str, max_results: Option<usize>) -> Vec<SearchResult> {
-        self.search_with_options(query, false, max_results)
+        self.search_with_options(
+            query,
+            crate::search::CaseSensitivity::Insensitive,
+            max_results,
+        )
     }
 
     /// Full-text search with configurable case sensitivity and result limit.
     pub fn search_with_options(
         &self,
         query: &str,
-        case_sensitive: bool,
+        case_sensitivity: crate::search::CaseSensitivity,
         max_results: Option<usize>,
     ) -> Vec<SearchResult> {
-        let sections = self.get_all_sections_hydrated();
-        SearchEngine::search_limited(&sections, query, case_sensitive, max_results)
+        let sections = self.all_sections_hydrated();
+        SearchEngine::search_limited(&sections, query, case_sensitivity, max_results)
     }
 
     /// Look up the EPUB 3 Media Overlay (SMIL) package associated with `spine_index`, if any.
@@ -1364,7 +1363,7 @@ impl Book {
 
     /// Extract footnotes for `spine_index`, resolving both same-section notes and cross-file endnotes.
     pub fn footnotes_for_section(&self, spine_index: usize) -> Vec<crate::footnote::Footnote> {
-        let Ok(section) = self.get_section(spine_index) else {
+        let Ok(section) = self.section(spine_index) else {
             return Vec::new();
         };
         let mut notes = crate::footnote::parse_footnotes_from_html(&section.raw_html);
@@ -1442,7 +1441,7 @@ impl Book {
     /// # }
     /// ```
     pub fn locations_from_sections(&self, chunk_size: usize) -> Locations {
-        let sections = self.get_all_sections_hydrated();
+        let sections = self.all_sections_hydrated();
         let mut locations = Locations::new(if chunk_size == 0 { 1000 } else { chunk_size });
         for section in &sections {
             locations.add_spine_section(section.index, &section.plain_text);
@@ -1462,7 +1461,7 @@ impl Book {
         spine_index: usize,
         char_offset: usize,
     ) -> Result<crate::locations::ReadiumLocator, EbookError> {
-        let section = self.get_section(spine_index)?;
+        let section = self.section(spine_index)?;
         let cfi = Cfi::from_spine_index(spine_index, None, char_offset).to_string();
 
         let section_char_count = section.char_count.max(1);
@@ -1480,7 +1479,7 @@ impl Book {
                 !self.sections.is_empty() && self.sections.iter().all(|s| s.char_count == 0);
             let sections_owned;
             let sections_slice: &[Section] = if needs_hydration {
-                sections_owned = self.get_all_sections_hydrated();
+                sections_owned = self.all_sections_hydrated();
                 &sections_owned
             } else {
                 &self.sections
@@ -1554,7 +1553,7 @@ impl Book {
     pub fn book_reading_time_minutes(&self, wpm: Option<u32>) -> f32 {
         let speed = wpm.unwrap_or(200).max(1) as f32;
         let total_words: usize = self
-            .get_all_sections_hydrated()
+            .all_sections_hydrated()
             .iter()
             .map(|s| count_words(&s.plain_text))
             .sum();
@@ -1568,7 +1567,7 @@ impl Book {
         char_offset: usize,
         wpm: Option<u32>,
     ) -> Result<crate::locations::BookProgress, EbookError> {
-        let section = self.get_section(spine_index)?;
+        let section = self.section(spine_index)?;
         let words_per_minute = wpm.unwrap_or(200).max(1);
 
         let temp_locations;
@@ -1631,7 +1630,7 @@ impl Book {
         let chapter_remaining_words = count_words(remaining_slice);
 
         let subsequent_words: usize = self
-            .get_all_sections_hydrated()
+            .all_sections_hydrated()
             .iter()
             .filter(|s| s.index > spine_index)
             .map(|s| count_words(&s.plain_text))
@@ -1663,7 +1662,7 @@ impl Book {
         &self,
         pattern: &str,
     ) -> Result<Vec<crate::search::SearchResult>, EbookError> {
-        let sections = self.get_all_sections_hydrated();
+        let sections = self.all_sections_hydrated();
         crate::search::SearchEngine::search_regex(&sections, pattern)
     }
 
@@ -1676,7 +1675,7 @@ impl Book {
         pattern: &str,
         max_results: Option<usize>,
     ) -> Result<Vec<crate::search::SearchResult>, EbookError> {
-        let sections = self.get_all_sections_hydrated();
+        let sections = self.all_sections_hydrated();
         crate::search::SearchEngine::search_regex_limited(&sections, pattern, max_results)
     }
 
@@ -1694,7 +1693,7 @@ impl Book {
 
         for r in results {
             let locator = self.to_readium_locator(r.spine_index, r.char_offset)?;
-            let section = self.get_section(r.spine_index)?;
+            let section = self.section(r.spine_index)?;
 
             let (before, highlight, after) =
                 extract_plain_text_context(&section.plain_text, r.char_offset, query_char_len, 50);
@@ -1791,14 +1790,14 @@ impl Book {
     }
 
     /// Generate side-by-side synthetic 2-page spread HTML for EPUB 3 Fixed-Layout (FXL) and comic books.
-    pub fn get_synthetic_spread(
+    pub fn synthetic_spread(
         &self,
         left_spine_index: usize,
         right_spine_index: Option<usize>,
     ) -> Result<crate::layout::SyntheticSpread, EbookError> {
-        let left_section = self.get_section(left_spine_index)?;
+        let left_section = self.section(left_spine_index)?;
         let right_section = match right_spine_index {
-            Some(idx) => Some(self.get_section(idx)?),
+            Some(idx) => Some(self.section(idx)?),
             None => None,
         };
 
@@ -1841,6 +1840,13 @@ impl Book {
 
     #[cfg(feature = "mmap")]
     /// Open eBook from a file using memory-mapped I/O (via `memmap2`).
+    ///
+    /// # Safety notes
+    ///
+    /// The underlying file is mapped read-only for the duration of parsing. Callers must ensure
+    /// the file is not concurrently modified or truncated by another process while being opened,
+    /// as doing so violates `memmap2::Mmap::map`'s invariants and can trigger undefined behavior
+    /// (`SIGBUS` on Unix).
     pub fn from_mmap<P: AsRef<std::path::Path>>(path: P) -> Result<Self, EbookError> {
         let p = path.as_ref();
         if p.is_dir()
@@ -1865,7 +1871,7 @@ impl Book {
     /// Export any loaded eBook (EPUB, MOBI, AZW3, FB2, LIT, CBZ, PDF, ODT, TXT, MD) as a clean,
     /// compliant EPUB 3 ZIP archive buffer.
     pub fn export_epub3_bytes(&self) -> Result<Vec<u8>, EbookError> {
-        crate::validator::UniversalEpub3Exporter::export(self).map_err(EbookError::Custom)
+        crate::validator::UniversalEpub3Exporter::export(self)
     }
 
     /// Export this loaded eBook as an Amazon KFX (KF10) container byte buffer.
@@ -1883,7 +1889,7 @@ impl Book {
     /// # }
     /// ```
     pub fn export_kfx_bytes(&self) -> Result<Vec<u8>, EbookError> {
-        crate::UniversalKfxExporter::export(self).map_err(EbookError::Custom)
+        crate::UniversalKfxExporter::export(self)
     }
 
     /// Export loaded eBook as a Kobo-instrumented EPUB 3 (`.kepub` / `.kepub.epub`) byte buffer.
@@ -2122,7 +2128,7 @@ impl Book {
                         id: "cover_override".to_string(),
                         href: format!("cover_override.{clean_ext}"),
                         full_path: cover_path,
-                        media_type: EpubArchive::get_mime_type(&format!("cover.{clean_ext}"))
+                        media_type: EpubArchive::mime_type(&format!("cover.{clean_ext}"))
                             .to_string(),
                         properties: vec!["cover-image".to_string()],
                         fallback: None,

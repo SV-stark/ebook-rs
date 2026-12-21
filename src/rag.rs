@@ -113,7 +113,7 @@ impl RagChunker {
             (0..book.spine().len())
                 .into_par_iter()
                 .filter_map(|idx| {
-                    book.get_section(idx).ok().map(|sec| {
+                    book.section(idx).ok().map(|sec| {
                         let chapter_title = {
                             let t = title_for(&sec.href);
                             if t.is_empty() {
@@ -141,7 +141,7 @@ impl RagChunker {
         {
             let mut all_chunks = Vec::new();
             for idx in 0..book.spine().len() {
-                if let Ok(sec) = book.get_section(idx) {
+                if let Ok(sec) = book.section(idx) {
                     let chapter_title = {
                         let t = title_for(&sec.href);
                         if t.is_empty() {

@@ -41,7 +41,7 @@ impl WasmBook {
     pub fn get_section_html(&self, index: usize) -> Result<String, JsValue> {
         let sec = self
             .inner
-            .get_section(index)
+            .section(index)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         Ok(sec.processed_html.clone())
     }
@@ -50,7 +50,7 @@ impl WasmBook {
     pub fn get_tts_words_json(&self, index: usize) -> Result<String, JsValue> {
         let tokens = self
             .inner
-            .get_tts_tokens(index)
+            .tts_tokens(index)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         serde_json::to_string(&tokens).map_err(|e| JsValue::from_str(&e.to_string()))
     }
@@ -58,7 +58,7 @@ impl WasmBook {
     /// Get section HTML with `<span id="tts-w-{index}">` tags for SpeechSynthesis word-by-word visual highlighting.
     pub fn get_tts_annotated_html(&self, index: usize) -> Result<String, JsValue> {
         self.inner
-            .get_tts_section_html(index)
+            .tts_section_html(index)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -78,7 +78,7 @@ impl WasmBook {
     pub fn get_resource_bytes(&self, path: &str) -> Result<Vec<u8>, JsValue> {
         let (bytes, _) = self
             .inner
-            .get_resource_bytes(path)
+            .resource_bytes(path)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         Ok(bytes)
     }
@@ -87,7 +87,7 @@ impl WasmBook {
     pub fn get_resource_mime(&self, path: &str) -> Result<String, JsValue> {
         let (_, mime) = self
             .inner
-            .get_resource_bytes(path)
+            .resource_bytes(path)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         Ok(mime.to_string())
     }
@@ -101,7 +101,7 @@ impl WasmBook {
     pub fn get_section_analytics_json(&self, index: usize) -> Result<String, JsValue> {
         let sec = self
             .inner
-            .get_section(index)
+            .section(index)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         serde_json::to_string(&sec.analytics()).map_err(|e| JsValue::from_str(&e.to_string()))
     }
@@ -110,7 +110,7 @@ impl WasmBook {
     pub fn paginate_section_json(&self, index: usize) -> Result<String, JsValue> {
         let sec = self
             .inner
-            .get_section(index)
+            .section(index)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         serde_json::to_string(&sec.paginate(None)).map_err(|e| JsValue::from_str(&e.to_string()))
     }
@@ -126,7 +126,7 @@ impl WasmBook {
     ) -> Result<String, JsValue> {
         let sec = self
             .inner
-            .get_section(index)
+            .section(index)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         let mut paginator = crate::paginator::ReflowPaginator::new(
             font_size_px,
@@ -151,7 +151,7 @@ impl WasmBook {
         let cfi = Cfi::parse(cfi_str).map_err(|e| JsValue::from_str(&e.to_string()))?;
         let sec = self
             .inner
-            .get_section(section_index)
+            .section(section_index)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         let target = cfi.resolve_dom_path(&sec.raw_html);
         serde_json::to_string(&target).map_err(|e| JsValue::from_str(&e.to_string()))

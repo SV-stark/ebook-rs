@@ -209,7 +209,7 @@ impl LibraryIndex {
 
         for sec_idx in 0..book.sections.len() {
             let text = book
-                .get_section(sec_idx)
+                .section(sec_idx)
                 .map(|s| s.plain_text.clone())
                 .unwrap_or_default();
             snippets.push(text.clone());

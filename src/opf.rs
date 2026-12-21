@@ -16,9 +16,10 @@ pub struct OpfPackage {
 }
 
 /// Parse `META-INF/container.xml` to get the rootfile path to `.opf`.
-pub fn parse_container_xml(xml_content: &str) -> Result<String, String> {
-    let doc = crate::dom::parse_xml_document(xml_content)
-        .map_err(|e| format!("XML parse error in container.xml: {}", e))?;
+pub fn parse_container_xml(xml_content: &str) -> Result<String, crate::error::EbookError> {
+    let doc = crate::dom::parse_xml_document(xml_content).map_err(|e| {
+        crate::error::EbookError::Xml(format!("XML parse error in container.xml: {e}"))
+    })?;
 
     for node in doc.descendants() {
         if node.has_tag_name("rootfile")
@@ -28,11 +29,20 @@ pub fn parse_container_xml(xml_content: &str) -> Result<String, String> {
         }
     }
 
-    Err("Could not find rootfile element in META-INF/container.xml".to_string())
+    Err(crate::error::EbookError::Xml(
+        "Could not find rootfile element in META-INF/container.xml".to_string(),
+    ))
 }
 
 /// Parse the `.opf` package file into `OpfPackage`.
-pub fn parse_opf(xml_content: &str, opf_path: &str) -> Result<OpfPackage, String> {
+pub fn parse_opf(
+    xml_content: &str,
+    opf_path: &str,
+) -> Result<OpfPackage, crate::error::EbookError> {
+    parse_opf_inner(xml_content, opf_path).map_err(crate::error::EbookError::Xml)
+}
+
+fn parse_opf_inner(xml_content: &str, opf_path: &str) -> Result<OpfPackage, String> {
     let repaired_xml;
     let effective_xml = match crate::dom::parse_xml_document(xml_content) {
         Ok(_) => xml_content,

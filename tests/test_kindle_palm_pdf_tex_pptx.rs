@@ -82,7 +82,7 @@ fn mobi_azw3_and_pdb_roundtrip() {
     );
     assert!(
         parsed_mobi
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Computing machinery")
@@ -97,7 +97,7 @@ fn mobi_azw3_and_pdb_roundtrip() {
     );
     assert!(
         parsed_azw3
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Computing machinery")
@@ -108,7 +108,7 @@ fn mobi_azw3_and_pdb_roundtrip() {
     let parsed_pdb = Book::from_bytes(&pdb).expect("PDB roundtrip parse");
     assert!(
         parsed_pdb
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Computing machinery")
@@ -135,7 +135,7 @@ fn pdf_tex_and_pptx_roundtrip() {
     assert_eq!(parsed_tex.metadata().title, "Kindle Palm PDF TeX PPTX Book");
     assert!(
         parsed_tex
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Computing machinery")
@@ -150,7 +150,7 @@ fn pdf_tex_and_pptx_roundtrip() {
     assert!(parsed_pptx.spine().len() >= 2);
     assert!(
         parsed_pptx
-            .get_section(1)
+            .section(1)
             .unwrap()
             .plain_text
             .contains("Computing machinery")

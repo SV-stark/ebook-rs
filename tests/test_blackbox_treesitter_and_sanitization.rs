@@ -50,7 +50,7 @@ fn test_blackbox_cjk_multibyte_utf8_handling() {
     let cjk_md =
         "# 電子書籍\n\nAntigravity 2.0 高速 Rust eBook ライブラリ\n\n日本語の段落テキスト。";
     let book = TxtBook::parse(cjk_md.as_bytes(), "CJK Test", true).unwrap();
-    let sec = book.get_section(0).unwrap();
+    let sec = book.section(0).unwrap();
 
     let tokens = sec.tokenize_tts_words();
     assert!(!tokens.is_empty());

@@ -457,7 +457,7 @@ pub fn process_section_resources_with_strategy(
         match strategy {
             AssetDeliveryStrategy::InlinedBase64 | AssetDeliveryStrategy::InlinedStyle => {
                 if let Ok(bytes) = archive.read_bytes(&res_path) {
-                    let mime = EpubArchive::get_mime_type(&res_path);
+                    let mime = EpubArchive::mime_type(&res_path);
                     let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
                     replacements.push((
                         start,
@@ -488,7 +488,7 @@ pub fn process_section_resources_with_strategy(
         match strategy {
             AssetDeliveryStrategy::InlinedBase64 | AssetDeliveryStrategy::InlinedStyle => {
                 if let Ok(bytes) = archive.read_bytes(&res_path) {
-                    let mime = EpubArchive::get_mime_type(&res_path);
+                    let mime = EpubArchive::mime_type(&res_path);
                     let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
                     replacements.push((
                         start,
@@ -855,7 +855,7 @@ pub fn process_css_resources(css: &str, css_path: &str, archive: &EpubArchive) -
                             crate::deobfuscate::FontDeobfuscator::parse_encryption_xml(&enc_xml);
                         if deobf.is_encrypted(&res_path) {
                             let opf_path = archive
-                                .get_opf_path()
+                                .opf_path()
                                 .unwrap_or_else(|_| "OEBPS/content.opf".to_string());
                             let identifier = archive
                                 .read_string(&opf_path)
@@ -867,7 +867,7 @@ pub fn process_css_resources(css: &str, css_path: &str, archive: &EpubArchive) -
                             deobf.deobfuscate(&res_path, &mut bytes, &identifier);
                         }
                     }
-                    let mime = EpubArchive::get_mime_type(&res_path);
+                    let mime = EpubArchive::mime_type(&res_path);
                     let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
                     use std::fmt::Write;
                     let _ = write!(output, "url(\"data:{mime};base64,{b64}\")");

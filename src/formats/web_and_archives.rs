@@ -410,7 +410,7 @@ pub fn export_txt_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     }
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let mut sec_text = String::new();
@@ -585,7 +585,7 @@ pub fn export_markdown_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     out.push_str("---\n\n");
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let mut md = String::new();
@@ -877,7 +877,7 @@ pub fn export_fb2_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
 
     let mut body_sections_xml = String::new();
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let sec_dir = sec.full_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
@@ -1027,7 +1027,6 @@ pub fn export_fb2_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     Ok(xml.into_bytes())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn dom_to_fb2<F>(
     nodes: &[DomNode],
     book: &Book,
@@ -1238,7 +1237,10 @@ fn has_fb2_block_descendant(nodes: &[DomNode]) -> bool {
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal FB2 inline renderer carries style flags and note/link callbacks"
+)]
 fn render_fb2_inline<F>(
     nodes: &[DomNode],
     book: &Book,
@@ -1568,7 +1570,7 @@ pub fn export_html_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     out.push_str("</style>\n</head>\n<body>\n");
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let sec_dir = sec.full_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
@@ -1627,7 +1629,7 @@ fn export_html_zip_bundle(book: &Book, include_opf: bool) -> Result<Vec<u8>, Ebo
 
     let mut body_buf = String::new();
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let sec_dir = sec.full_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");

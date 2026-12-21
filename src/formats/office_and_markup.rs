@@ -64,7 +64,7 @@ pub fn export_docx_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
 
     let mut body_xml = String::with_capacity(65536);
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let sec_dir = sec.full_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
@@ -195,7 +195,6 @@ xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n\
     Ok(buf)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn dom_to_docx(
     nodes: &[DomNode],
     book: &Book,
@@ -353,7 +352,10 @@ fn dom_to_docx(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal DOCX run renderer carries style flags and link/output context"
+)]
 fn render_docx_runs(
     nodes: &[DomNode],
     book: &Book,
@@ -513,7 +515,7 @@ pub fn export_odt_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     let mut body_xml = String::with_capacity(65536);
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let sec_dir = sec.full_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
@@ -725,7 +727,10 @@ fn dom_to_odt(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal ODT inline renderer carries style flags and link/output context"
+)]
 fn render_odt_inline(
     nodes: &[DomNode],
     book: &Book,
@@ -858,7 +863,7 @@ pub fn export_rtf_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     out.push_str("\\f0\\fs24\n");
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let sec_dir = sec.full_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
@@ -1301,7 +1306,7 @@ pub fn export_pmlz_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     let mut img_by_key: AHashMap<String, String> = AHashMap::new();
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let sec_dir = sec.full_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
@@ -1777,7 +1782,7 @@ pub fn export_rb_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     let mut html_body = String::new();
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let sec_dir = sec.full_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
@@ -1996,7 +2001,7 @@ pub fn export_typst_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     ));
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         if !sec.raw_html.trim().is_empty() {
@@ -2274,7 +2279,7 @@ pub fn export_adoc_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     out.push('\n');
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         if !sec.raw_html.trim().is_empty() {
@@ -2545,7 +2550,7 @@ pub fn export_org_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     out.push('\n');
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         if !sec.raw_html.trim().is_empty() {
@@ -2808,7 +2813,7 @@ pub fn export_rst_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     }
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         if !sec.raw_html.trim().is_empty() {

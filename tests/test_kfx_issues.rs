@@ -35,16 +35,16 @@ fn extract_kfx_title_meta(kfx_bytes: &[u8]) -> Vec<(String, String)> {
     let c = KfxContainer::parse(kfx_bytes).unwrap();
     for entry in &c.index_entries {
         if entry.type_id == SYM_BOOK_METADATA {
-            let val = decode_enty(c.get_entry_payload(entry).unwrap());
-            let cats = val.get_field(491).unwrap().as_list().unwrap();
+            let val = decode_enty(c.entry_payload(entry).unwrap());
+            let cats = val.field(491).unwrap().as_list().unwrap();
             for cat in cats {
-                if cat.get_field(495).and_then(|v| v.as_str()) == Some("kindle_title_metadata") {
-                    let items = cat.get_field(258).unwrap().as_list().unwrap();
+                if cat.field(495).and_then(|v| v.as_str()) == Some("kindle_title_metadata") {
+                    let items = cat.field(258).unwrap().as_list().unwrap();
                     return items
                         .iter()
                         .filter_map(|item| {
-                            let k = item.get_field(492)?.as_str()?.to_string();
-                            let v = item.get_field(307)?.as_str()?.to_string();
+                            let k = item.field(492)?.as_str()?.to_string();
+                            let v = item.field(307)?.as_str()?.to_string();
                             Some((k, v))
                         })
                         .collect();
@@ -185,12 +185,9 @@ fn issue_25_26_27_28_29_full_fidelity_kfx_export_and_roundtrip() {
         .index_entries
         .iter()
         .find(|e| e.type_id == SYM_DOCUMENT_DATA)
-        .map(|e| decode_enty(c.get_entry_payload(e).unwrap()))
+        .map(|e| decode_enty(c.entry_payload(e).unwrap()))
         .unwrap();
-    assert_eq!(
-        doc_data.get_field(192).and_then(|v| v.as_symbol()),
-        Some(375)
-    );
+    assert_eq!(doc_data.field(192).and_then(|v| v.as_symbol()), Some(375));
 
     // Verify embedded image ($164 + $417) (#25)
     assert!(c.index_entries.iter().any(|e| e.type_id == 164));
@@ -201,12 +198,12 @@ fn issue_25_26_27_28_29_full_fidelity_kfx_export_and_roundtrip() {
         .index_entries
         .iter()
         .filter(|e| e.type_id == 266)
-        .map(|e| decode_enty(c.get_entry_payload(e).unwrap()))
+        .map(|e| decode_enty(c.entry_payload(e).unwrap()))
         .collect();
     assert!(anchors.iter().any(
-        |a| a.get_field(186).and_then(|v| v.as_str()) == Some("https://example.org/kfx-check")
+        |a| a.field(186).and_then(|v| v.as_str()) == Some("https://example.org/kfx-check")
     ));
-    assert!(anchors.iter().any(|a| a.get_field(183).is_some()));
+    assert!(anchors.iter().any(|a| a.field(183).is_some()));
 
     // Verify round-trip via KfxBook::parse
     let parsed = KfxBook::parse(&kfx_bytes).unwrap();
@@ -217,7 +214,7 @@ fn issue_25_26_27_28_29_full_fidelity_kfx_export_and_roundtrip() {
     assert_eq!(parsed.toc()[0].subitems[0].label, "Subsection 1.1");
     assert_eq!(parsed.toc()[1].label, "Chapter Two");
 
-    let ch1_out = parsed.get_section(0).unwrap();
+    let ch1_out = parsed.section(0).unwrap();
     assert!(ch1_out.raw_html.contains("<table"));
     assert!(ch1_out.raw_html.contains("colspan=\"2\""));
     assert!(ch1_out.raw_html.contains("Cell A1"));
@@ -248,8 +245,8 @@ fn kfx_content_fragment_chunking_under_8192_limit() {
     );
 
     for entry in content_entries {
-        let val = decode_enty(c.get_entry_payload(entry).unwrap());
-        let list = val.get_field(146).unwrap().as_list().unwrap();
+        let val = decode_enty(c.entry_payload(entry).unwrap());
+        let list = val.field(146).unwrap().as_list().unwrap();
         let bytes_before_last: usize = list[..list.len().saturating_sub(1)]
             .iter()
             .map(|v| v.as_str().unwrap_or("").len())
@@ -311,24 +308,24 @@ fn issue_32_kfx_preserves_document_and_inline_bidi_direction() {
         .index_entries
         .iter()
         .filter(|e| e.type_id == 157)
-        .map(|e| decode_enty(c.get_entry_payload(e).unwrap()))
+        .map(|e| decode_enty(c.entry_payload(e).unwrap()))
         .collect();
     assert!(
         styles
             .iter()
-            .any(|s| s.get_field(682).and_then(|v| v.as_symbol()) == Some(375)),
+            .any(|s| s.field(682).and_then(|v| v.as_symbol()) == Some(375)),
         "Expected RTL ($375) direction style in $157"
     );
     assert!(
         styles
             .iter()
-            .any(|s| s.get_field(682).and_then(|v| v.as_symbol()) == Some(376)),
+            .any(|s| s.field(682).and_then(|v| v.as_symbol()) == Some(376)),
         "Expected LTR ($376) direction style in $157"
     );
 
     // Check round-trip via KfxBook::parse
     let parsed = KfxBook::parse(&kfx_bytes).unwrap();
-    let sec = parsed.get_section(0).unwrap();
+    let sec = parsed.section(0).unwrap();
     assert!(sec.raw_html.contains("dir=\"rtl\""));
     assert!(
         sec.raw_html
@@ -581,8 +578,8 @@ body {
         .iter()
         .filter(|e| e.type_id == 157)
         .filter_map(|e| {
-            let val = decode_enty(c.get_entry_payload(e).unwrap());
-            val.get_field(11)
+            let val = decode_enty(c.entry_payload(e).unwrap());
+            val.field(11)
                 .and_then(|v| v.as_str())
                 .map(ToOwned::to_owned)
         })
@@ -617,7 +614,7 @@ body {
 
     // Verify round-trip via KfxBook::parse preserves font-family in HTML
     let parsed = KfxBook::parse(&kfx_bytes).unwrap();
-    let sec = parsed.get_section(0).unwrap();
+    let sec = parsed.section(0).unwrap();
     assert!(
         sec.raw_html
             .contains("font-family: OldStandard, sans-serif;")

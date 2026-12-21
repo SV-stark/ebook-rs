@@ -164,7 +164,7 @@ pub unsafe extern "C" fn ebook_rs_get_resource_bytes(
         set_last_error("Invalid UTF-8 resource path");
         return ptr::null_mut();
     };
-    match book.get_resource_bytes(path_str) {
+    match book.resource_bytes(path_str) {
         Ok((bytes, _)) => {
             let mut boxed = bytes.into_boxed_slice();
             let len = boxed.len();
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn ebook_rs_get_section_html(
         Some(b) => b,
         None => return ptr::null_mut(),
     };
-    let res = catch_unwind(AssertUnwindSafe(|| match book.get_section(index) {
+    let res = catch_unwind(AssertUnwindSafe(|| match book.section(index) {
         Ok(sec) => alloc_c_string(sec.processed_html),
         Err(_) => ptr::null_mut(),
     }));

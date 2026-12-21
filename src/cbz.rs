@@ -238,7 +238,7 @@ impl CbzBook {
         for idx in current_index..end {
             if let Some(sec) = book.sections.get(idx)
                 && let Some(img_src) = extract_img_src_from_html(&sec.raw_html)
-                && let Ok((bytes, _mime)) = book.get_resource_bytes(&img_src)
+                && let Ok((bytes, _mime)) = book.resource_bytes(&img_src)
             {
                 result.push((idx, img_src, bytes));
             }

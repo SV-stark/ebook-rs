@@ -78,7 +78,7 @@ fn test_blackbox_epub_parsing_and_metadata() {
     assert_eq!(book.spine().len(), 1);
 
     // Verify section content retrieval
-    let sec = book.get_section(0).expect("Section 0 should exist");
+    let sec = book.section(0).expect("Section 0 should exist");
     assert!(sec.raw_html.contains("Chapter 1: The Beginning"));
     assert!(sec.plain_text.contains("This is the first chapter"));
 

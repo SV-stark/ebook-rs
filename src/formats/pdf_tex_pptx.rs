@@ -74,7 +74,7 @@ pub fn export_pdf_bytes_with_options(
     }
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         if idx > 0 {
@@ -971,7 +971,7 @@ pub fn export_tex_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     out.push_str("\\begin{document}\n\\maketitle\n\n");
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         if !sec.raw_html.trim().is_empty() {
@@ -1351,7 +1351,7 @@ pub fn export_pptx_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     slides.push((title.to_string(), vec![format!("By {author}")]));
 
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let mut paras: Vec<String> = sec

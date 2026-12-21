@@ -375,7 +375,7 @@ impl MDictProvider {
                 "MDict file too small for header".to_string(),
             ));
         }
-        let header_byte_len = u32::from_be_bytes(bytes[0..4].try_into().unwrap()) as usize;
+        let header_byte_len = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
         if 4 + header_byte_len > bytes.len() || header_byte_len < 2 {
             return Err(EbookError::InvalidFormat(
                 "Invalid MDict header length".to_string(),

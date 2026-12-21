@@ -40,7 +40,7 @@ impl XRayExtractor {
         let mut map: AHashMap<String, Vec<XRayMention>> = AHashMap::new();
 
         for spine_idx in 0..book.sections.len() {
-            let Ok(sec) = book.get_section(spine_idx) else {
+            let Ok(sec) = book.section(spine_idx) else {
                 continue;
             };
             collect_section_entities(spine_idx, &sec.plain_text, &mut map);

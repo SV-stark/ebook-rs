@@ -68,7 +68,7 @@ fn test_blackbox_search_snippet_xss_sanitization() {
         viewport_height: None,
     };
 
-    let results = SearchEngine::search(&[sec], "XSS", false);
+    let results = SearchEngine::search(&[sec], "XSS", ebook_rs::CaseSensitivity::Insensitive);
     assert_eq!(results.len(), 1);
     let snippet = &results[0].snippet;
 

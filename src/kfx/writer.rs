@@ -365,7 +365,11 @@ impl<'a> ImageCollector<'a> {
 
 impl UniversalKfxExporter {
     /// Export any `Book` (EPUB, MOBI, AZW3, PDF, FB2, TXT, MD) to a valid Amazon KFX binary container buffer.
-    pub fn export(book: &Book) -> Result<Vec<u8>, String> {
+    pub fn export(book: &Book) -> Result<Vec<u8>, crate::error::EbookError> {
+        Self::export_inner(book).map_err(crate::error::EbookError::Custom)
+    }
+
+    fn export_inner(book: &Book) -> Result<Vec<u8>, String> {
         let meta = book.metadata();
         let title = if meta.title.trim().is_empty() {
             "Untitled"
@@ -393,7 +397,7 @@ impl UniversalKfxExporter {
         let default_rtl = meta.direction == PageProgressionDirection::Rtl;
 
         for idx in 0..book.spine().len() {
-            let Ok(sec) = book.get_section(idx) else {
+            let Ok(sec) = book.section(idx) else {
                 raw_sec_indices.push(None);
                 continue;
             };
@@ -1805,7 +1809,7 @@ fn compute_publication_ids(
             PageProgressionDirection::Default => b"def",
         });
         for idx in 0..book.spine().len() {
-            if let Ok(sec) = book.get_section(idx) {
+            if let Ok(sec) = book.section(idx) {
                 sha.update(sec.full_path.as_bytes());
                 sha.update(b"\x02");
                 sha.update(sec.raw_html.as_bytes());
@@ -2014,7 +2018,10 @@ fn extract_section_dir_and_font(
     (body_dir.or(html_dir), body_font.or(html_font))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal KFX block extractor carries mutable output and ID/resource registries"
+)]
 fn extract_blocks_from_nodes<'a>(
     nodes: &'a [DomNode],
     sec_dir: &str,
@@ -2051,7 +2058,10 @@ fn extract_blocks_from_nodes<'a>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal KFX tree walker carries mutable output and ID/resource registries"
+)]
 fn walk_nodes_into<'a>(
     nodes: &'a [DomNode],
     sec_dir: &str,

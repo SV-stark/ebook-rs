@@ -79,20 +79,14 @@ fn tier2_docx_odt_rtf_roundtrip() {
     let docx = book.export_docx_bytes().expect("DOCX export");
     let parsed_docx = Book::from_bytes(&docx).expect("DOCX parse");
     assert_eq!(parsed_docx.metadata().title, "Tier Two Sample Book");
-    assert!(
-        parsed_docx
-            .get_section(0)
-            .unwrap()
-            .plain_text
-            .contains("Alpha")
-    );
+    assert!(parsed_docx.section(0).unwrap().plain_text.contains("Alpha"));
 
     let odt = book.export_odt_bytes().expect("ODT export");
     let parsed_odt = Book::from_bytes(&odt).expect("ODT parse");
     assert_eq!(parsed_odt.metadata().title, "Tier Two Sample Book");
     assert!(
         parsed_odt
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Chapter One")
@@ -105,7 +99,7 @@ fn tier2_docx_odt_rtf_roundtrip() {
     let parsed_rtf = Book::from_bytes(&rtf).expect("RTF parse");
     assert!(
         parsed_rtf
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Chapter One")
@@ -118,7 +112,7 @@ fn tier2_pmlz_and_rb_roundtrip() {
 
     let pmlz = book.export_pmlz_bytes().expect("PMLZ export");
     let parsed_pmlz = Book::from_bytes_with_title(&pmlz, "sample.pmlz").expect("PMLZ parse");
-    let pml_text = &parsed_pmlz.get_section(0).unwrap().plain_text;
+    let pml_text = &parsed_pmlz.section(0).unwrap().plain_text;
     assert!(pml_text.contains("Chapter One"));
     assert!(pml_text.contains("bold"));
 
@@ -132,7 +126,7 @@ fn tier2_pmlz_and_rb_roundtrip() {
     );
     assert!(
         parsed_rb
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Chapter One")
@@ -154,7 +148,7 @@ fn tier2_typst_adoc_org_rst_roundtrip() {
     assert_eq!(parsed_typ.metadata().title, "Tier Two Sample Book");
     assert!(
         parsed_typ
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Chapter One")
@@ -168,7 +162,7 @@ fn tier2_typst_adoc_org_rst_roundtrip() {
     assert_eq!(parsed_adoc.metadata().title, "Tier Two Sample Book");
     assert!(
         parsed_adoc
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Chapter One")
@@ -182,7 +176,7 @@ fn tier2_typst_adoc_org_rst_roundtrip() {
     assert_eq!(parsed_org.metadata().title, "Tier Two Sample Book");
     assert!(
         parsed_org
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Chapter One")
@@ -195,7 +189,7 @@ fn tier2_typst_adoc_org_rst_roundtrip() {
     assert_eq!(parsed_rst.metadata().title, "Tier Two Sample Book");
     assert!(
         parsed_rst
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Chapter One")

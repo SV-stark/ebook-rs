@@ -35,7 +35,10 @@ pub struct UniBook {
 impl UniBook {
     /// Open an eBook from a filesystem path (EPUB, MOBI, AZW3, FB2, KFX, PDF, CBZ, ODT, TXT, MD).
     #[cfg_attr(feature = "uniffi", uniffi::constructor)]
-    #[allow(clippy::needless_pass_by_value)] // UniFFI scaffolding requires owned String
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "UniFFI scaffolding requires owned String"
+    )]
     pub fn open(path: String) -> Result<Arc<Self>, String> {
         let book = Book::from_file(&path).map_err(|e| format!("Failed to open eBook: {}", e))?;
         Ok(Arc::new(Self {
@@ -45,7 +48,10 @@ impl UniBook {
 
     /// Load an eBook from raw memory bytes.
     #[cfg_attr(feature = "uniffi", uniffi::constructor)]
-    #[allow(clippy::needless_pass_by_value)] // UniFFI scaffolding requires owned Vec<u8>
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "UniFFI scaffolding requires owned Vec<u8>"
+    )]
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Arc<Self>, String> {
         let book =
             Book::from_bytes(&bytes).map_err(|e| format!("Failed to parse eBook bytes: {}", e))?;
@@ -81,7 +87,7 @@ impl UniBook {
     /// Get processed HTML content for a specific section by zero-based index.
     pub fn get_section_html(&self, index: u32) -> Result<String, String> {
         let book = self.inner.read();
-        book.get_section(index as usize)
+        book.section(index as usize)
             .map(|s| s.processed_html.clone())
             .map_err(|e| e.to_string())
     }
@@ -102,21 +108,32 @@ impl UniBook {
     }
 
     /// Retrieve raw resource bytes by archive path (applying LCP decryption and font de-obfuscation).
-    #[allow(clippy::needless_pass_by_value)] // UniFFI scaffolding requires owned String
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "UniFFI scaffolding requires owned String"
+    )]
     pub fn get_resource_bytes(&self, path: String) -> Result<Vec<u8>, String> {
         let book = self.inner.read();
-        book.get_resource_bytes(&path)
+        book.resource_bytes(&path)
             .map(|(bytes, _)| bytes)
             .map_err(|e| e.to_string())
     }
 
     /// Search across all book sections for query matches with Readium CFIs (bounded by `DEFAULT_MAX_RESULTS`).
-    #[allow(clippy::needless_pass_by_value)] // UniFFI scaffolding requires owned String
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "UniFFI scaffolding requires owned String"
+    )]
     pub fn search(&self, query: String, case_sensitive: bool) -> Vec<UniSearchResult> {
         let book = self.inner.read();
+        let sensitivity = if case_sensitive {
+            crate::search::CaseSensitivity::Sensitive
+        } else {
+            crate::search::CaseSensitivity::Insensitive
+        };
         let results = book.search_with_options(
             &query,
-            case_sensitive,
+            sensitivity,
             Some(crate::search::DEFAULT_MAX_RESULTS),
         );
         results
@@ -180,9 +197,7 @@ impl UniBook {
     /// Get processed HTML content for a specific section with stylesheet rules inlined.
     pub fn get_section_html_inlined(&self, index: u32) -> Result<String, String> {
         let book = self.inner.read();
-        let sec = book
-            .get_section(index as usize)
-            .map_err(|e| e.to_string())?;
+        let sec = book.section(index as usize).map_err(|e| e.to_string())?;
         Ok(crate::section::process_section_resources_with_strategy(
             &sec.raw_html,
             &sec.full_path,
@@ -193,7 +208,10 @@ impl UniBook {
 
     /// Export loaded eBook to any supported output format by name/extension
     /// (e.g. `epub`, `kepub`, `kfx`, `mobi`, `azw3`, `pdb`, `lit`, `pdf`, `fb2`, `html`, `txt`, `md`, `docx`, `odt`, `rtf`).
-    #[allow(clippy::needless_pass_by_value)] // UniFFI scaffolding requires owned String
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "UniFFI scaffolding requires owned String"
+    )]
     pub fn export_format_bytes(&self, format: String) -> Result<Vec<u8>, String> {
         let book = self.inner.read();
         book.export_format_bytes(&format).map_err(|e| e.to_string())

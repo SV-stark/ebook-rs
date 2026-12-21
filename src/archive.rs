@@ -154,14 +154,14 @@ impl EpubArchive {
     }
 
     /// Retrieve `.opf` package document path from `META-INF/container.xml`.
-    pub fn get_opf_path(&self) -> Result<String, EbookError> {
+    pub fn opf_path(&self) -> Result<String, EbookError> {
         let container_xml = self.read_string("META-INF/container.xml")?;
-        crate::opf::parse_container_xml(&container_xml).map_err(EbookError::Xml)
+        crate::opf::parse_container_xml(&container_xml)
     }
 
     /// Helper to detect MIME type from entry file extension.
     #[must_use]
-    pub fn get_mime_type(path: &str) -> &'static str {
+    pub fn mime_type(path: &str) -> &'static str {
         let ext = Path::new(path)
             .extension()
             .and_then(|e| e.to_str())

@@ -134,7 +134,10 @@ fn parse_adobe_guid_key(identifier: &str) -> [u8; 16] {
 }
 
 /// Minimal pure Rust SHA-1 hash function for IDPF font de-obfuscation key generation.
-#[allow(clippy::needless_range_loop)]
+#[expect(
+    clippy::needless_range_loop,
+    reason = "indexed schedule expansion reads previous offsets w[i-3], w[i-8], w[i-14], w[i-16]"
+)]
 pub fn sha1(data: &[u8]) -> [u8; 20] {
     let mut h0: u32 = 0x67452301;
     let mut h1: u32 = 0xEFCDAB89;

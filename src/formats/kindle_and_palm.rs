@@ -244,7 +244,7 @@ fn export_kindle_pdb(book: &Book, is_kf8: bool) -> Result<Vec<u8>, EbookError> {
 
     let mut body_html = String::with_capacity(65536);
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let sec_dir = sec.full_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
@@ -266,7 +266,7 @@ fn export_kindle_pdb(book: &Book, is_kf8: bool) -> Result<Vec<u8>, EbookError> {
         body_html.push('\n');
     }
 
-    let merged_css = book.get_merged_stylesheet();
+    let merged_css = book.merged_stylesheet();
     let style_block = if merged_css.trim().is_empty() {
         String::new()
     } else {

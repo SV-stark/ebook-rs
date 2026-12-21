@@ -89,7 +89,7 @@ impl EpubValidator {
             });
         }
 
-        let hydrated_sections = book.get_all_sections_hydrated();
+        let hydrated_sections = book.all_sections_hydrated();
         if hydrated_sections.is_empty() {
             errors.push(ValidationError {
                 severity: ValidationSeverity::Error,
@@ -218,7 +218,11 @@ impl EpubValidator {
 pub struct UniversalEpub3Exporter;
 
 impl UniversalEpub3Exporter {
-    pub fn export(book: &Book) -> Result<Vec<u8>, String> {
+    pub fn export(book: &Book) -> Result<Vec<u8>, crate::error::EbookError> {
+        Self::export_inner(book).map_err(crate::error::EbookError::Custom)
+    }
+
+    fn export_inner(book: &Book) -> Result<Vec<u8>, String> {
         use std::io::Write;
         let mut zip_buf = Vec::new();
         {
@@ -247,7 +251,7 @@ impl UniversalEpub3Exporter {
             book.archive
                 .hydrate_into(&mut archive_files)
                 .map_err(|e| e.to_string())?;
-            let hydrated_sections = book.get_all_sections_hydrated();
+            let hydrated_sections = book.all_sections_hydrated();
 
             let mut url_map: ahash::AHashMap<String, String> = ahash::AHashMap::new();
             let mut spine_source_paths: std::collections::HashSet<String> =
@@ -316,7 +320,7 @@ impl UniversalEpub3Exporter {
                 };
                 let is_cover = cover_href_norm.as_deref() == Some(norm_orig.as_str())
                     || cover_id_manifest_norm.as_deref() == Some(norm_orig.as_str());
-                let mime = EpubArchive::get_mime_type(path_str);
+                let mime = EpubArchive::mime_type(path_str);
                 assets.push(AssetEntry {
                     id: format!("asset_{}", assets.len()),
                     rel_href: rel_href.to_string(),

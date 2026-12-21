@@ -272,7 +272,7 @@ impl BookTransform for AutoCoverTransform {
                 id: "auto_cover".to_string(),
                 href: "auto_cover.svg".to_string(),
                 full_path: cover_path,
-                media_type: EpubArchive::get_mime_type("auto_cover.svg").to_string(),
+                media_type: EpubArchive::mime_type("auto_cover.svg").to_string(),
                 properties: vec!["cover-image".to_string()],
                 fallback: None,
                 media_overlay: None,

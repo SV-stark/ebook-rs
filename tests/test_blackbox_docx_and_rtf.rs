@@ -80,7 +80,7 @@ fn test_docx_parsing_and_auto_detection() {
     assert_eq!(book.toc()[0].label, "Chapter 1: The Beginning");
     assert_eq!(book.toc()[1].label, "Chapter 2: The Journey");
 
-    let sec0 = book.get_section(0).unwrap();
+    let sec0 = book.section(0).unwrap();
     assert!(sec0.raw_html.contains("<strong>Bold intro text. </strong>"));
     assert!(sec0.raw_html.contains("<em>Italic secondary text. </em>"));
     assert!(sec0.raw_html.contains("<u>Underlined text.</u>"));
@@ -121,7 +121,7 @@ Section 2 after explicit page break with Unicode \u12371?\u12435?\u12395?\u12385
     assert_eq!(book.metadata().creators, vec!["Rust Ace"]);
     assert_eq!(book.sections().len(), 2);
 
-    let sec0 = book.get_section(0).unwrap();
+    let sec0 = book.section(0).unwrap();
     assert!(sec0.raw_html.contains("<strong>Bold RTF Header</strong>"));
     assert!(
         sec0.raw_html
@@ -129,7 +129,7 @@ Section 2 after explicit page break with Unicode \u12371?\u12435?\u12395?\u12385
     );
     assert!(sec0.raw_html.contains("<u>Underlined sentence.</u>"));
 
-    let sec1 = book.get_section(1).unwrap();
+    let sec1 = book.section(1).unwrap();
     assert!(sec1.plain_text.contains("こんにちは"));
 
     // 2. Book::from_bytes auto-detection
@@ -221,7 +221,7 @@ fn test_odt_parsing_with_embedded_images() {
     assert_eq!(book.metadata().creators, vec!["Stark ODT Author"]);
     assert_eq!(book.sections().len(), 1);
 
-    let sec = book.get_section(0).expect("Failed to get section 0");
+    let sec = book.section(0).expect("Failed to get section 0");
     assert!(sec.raw_html.contains("<h2>Chapter 1: Visuals</h2>"));
     assert!(
         sec.raw_html
@@ -229,7 +229,7 @@ fn test_odt_parsing_with_embedded_images() {
     );
 
     // Verify image data exists in archive
-    let img_res = book.get_resource_bytes("Pictures/100000000000032000000258B63D5600.png");
+    let img_res = book.resource_bytes("Pictures/100000000000032000000258B63D5600.png");
     assert!(img_res.is_ok());
     let (data, mime) = img_res.unwrap();
     assert_eq!(data.len(), 12);

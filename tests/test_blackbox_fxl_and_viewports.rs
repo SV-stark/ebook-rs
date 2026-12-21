@@ -10,7 +10,7 @@ fn test_blackbox_fxl_synthetic_spread_generation() {
         ..Default::default()
     });
 
-    let spread = book.get_synthetic_spread(0, Some(1)).unwrap();
+    let spread = book.synthetic_spread(0, Some(1)).unwrap();
     assert_eq!(spread.left_index, 0);
     assert_eq!(spread.right_index, Some(1));
     assert!(spread.combined_html.contains("Content page 1"));

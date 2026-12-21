@@ -81,7 +81,9 @@ impl EbookDomTree {
                             .rposition(|(name, _, _)| name.to_lowercase() == tag_name)
                         {
                             while stack.len() > pop_idx {
-                                let (name, attrs, children) = stack.pop().unwrap();
+                                let Some((name, attrs, children)) = stack.pop() else {
+                                    break;
+                                };
                                 let node = DomNode::Element {
                                     tag_name: name,
                                     attributes: attrs,
@@ -699,13 +701,12 @@ pub fn xml_nesting_depth(input: &str) -> usize {
 /// Reject XML whose element nesting exceeds [`MAX_XML_NESTING_DEPTH`].
 ///
 /// Must be called before `roxmltree` sees the input; see that constant for why.
-pub fn check_xml_nesting_depth(input: &str) -> Result<(), String> {
+pub fn check_xml_nesting_depth(input: &str) -> Result<(), crate::error::EbookError> {
     let depth = xml_nesting_depth(input);
     if depth > MAX_XML_NESTING_DEPTH {
-        return Err(format!(
-            "XML element nesting depth {} exceeds the safety limit of {}",
-            depth, MAX_XML_NESTING_DEPTH
-        ));
+        return Err(crate::error::EbookError::Xml(format!(
+            "XML element nesting depth {depth} exceeds the safety limit of {MAX_XML_NESTING_DEPTH}"
+        )));
     }
     Ok(())
 }
@@ -713,7 +714,7 @@ pub fn check_xml_nesting_depth(input: &str) -> Result<(), String> {
 /// Parse XML with a node-count limit and a pre-scan nesting-depth guard.
 ///
 /// This is the single entry point every roxmltree call site in this crate should use.
-pub fn parse_xml_document(input: &str) -> Result<roxmltree::Document<'_>, String> {
+pub(crate) fn parse_xml_document(input: &str) -> Result<roxmltree::Document<'_>, String> {
     check_xml_nesting_depth(input)?;
     let allow_dtd = !input.to_ascii_lowercase().contains("<!entity");
     let opts = roxmltree::ParsingOptions {
@@ -914,7 +915,7 @@ fn parse_simple(s: &str) -> SimpleSel {
     // tag name at start (if not starting with # . [ * :)
     let mut buf = String::new();
     // parse leading tag
-    if !s.is_empty() && !matches!(s.chars().next().unwrap(), '#' | '.' | '[' | '*' | ':') {
+    if !matches!(s.chars().next(), None | Some('#' | '.' | '[' | '*' | ':')) {
         for c in s.chars() {
             if c.is_alphanumeric() || c == '-' || c == '_' {
                 buf.push(c);

@@ -307,7 +307,7 @@ fn cmd_convert(mut parser: lexopt::Parser) -> Result<(), Box<dyn std::error::Err
                 let css_text = fs::read_to_string(&css_path)?;
                 opts = opts.with_extra_css(css_text);
             }
-            Long("optimize") => opts = opts.with_optimize_epub(true),
+            Long("optimize") => opts = opts.with_optimize_epub(),
             Short('h') | Long("help") => {
                 println!(
                     "Usage: ebook-rs convert <input> <output> [--format <fmt>] [--optimize] [--title <t>] [--author <a>] [--cover <img_path>] [--css <css_path>] [--passphrase <p>]"

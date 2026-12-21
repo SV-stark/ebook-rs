@@ -54,7 +54,7 @@ impl KfxBook {
         let mut reading_order_secs: Vec<u32> = Vec::new();
 
         for entry in &container.index_entries {
-            let Some(payload_slice) = container.get_entry_payload(entry) else {
+            let Some(payload_slice) = container.entry_payload(entry) else {
                 continue;
             };
             if container.is_ion_container {
@@ -88,7 +88,7 @@ impl KfxBook {
                             }
                         }
                         crate::kfx::symbols::SYM_DOCUMENT_DATA => {
-                            if let Some(dir_sym) = val.get_field(192).and_then(|v| v.as_symbol()) {
+                            if let Some(dir_sym) = val.field(192).and_then(|v| v.as_symbol()) {
                                 if dir_sym == 375 {
                                     metadata.direction = PageProgressionDirection::Rtl;
                                 } else if dir_sym == 376 {
@@ -103,7 +103,7 @@ impl KfxBook {
                         }
                         crate::kfx::symbols::SYM_CONTENT_BODY => {
                             extract_ion_content_list(&val, &mut ion_content_bodies);
-                            if let Some(list) = val.get_field(146).and_then(|v| v.as_list()) {
+                            if let Some(list) = val.field(146).and_then(|v| v.as_list()) {
                                 let strings = list
                                     .iter()
                                     .map(|v| v.as_str().unwrap_or("").to_string())
@@ -207,12 +207,9 @@ impl KfxBook {
                 ext_res_map.iter().map(|(&k, v)| (k, v)).collect();
             sorted_ext.sort_by_key(|(k, _)| *k);
             for (ext_sym, ext_val) in sorted_ext {
-                let loc = ext_val.get_field(165).and_then(|v| v.as_str());
-                let mime = ext_val
-                    .get_field(162)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                let fmt_sym = ext_val.get_field(161).and_then(|v| v.as_symbol());
+                let loc = ext_val.field(165).and_then(|v| v.as_str());
+                let mime = ext_val.field(162).and_then(|v| v.as_str()).unwrap_or("");
+                let fmt_sym = ext_val.field(161).and_then(|v| v.as_symbol());
                 let sym_name = resolve_local_symbol(&container, ext_sym);
                 let raw_data = loc
                     .and_then(|l| raw_media_map.get(l))
@@ -238,7 +235,7 @@ impl KfxBook {
                 fonts_map.iter().map(|(&k, v)| (k, v)).collect();
             sorted_fonts.sort_by_key(|(k, _)| *k);
             for (_, font_val) in sorted_fonts {
-                let Some(loc) = font_val.get_field(165).and_then(|v| v.as_str()) else {
+                let Some(loc) = font_val.field(165).and_then(|v| v.as_str()) else {
                     continue;
                 };
                 if !used_font_locs.insert(loc.to_string()) {
@@ -293,8 +290,8 @@ impl KfxBook {
 
             let mut target_eids_needed: AHashSet<i64> = AHashSet::new();
             for anc_val in anchors_map.values() {
-                if let Some(pos) = anc_val.get_field(183)
-                    && let Some(eid) = pos.get_field(155).and_then(|v| v.as_i64())
+                if let Some(pos) = anc_val.field(183)
+                    && let Some(eid) = pos.field(155).and_then(|v| v.as_i64())
                 {
                     target_eids_needed.insert(eid);
                 }
@@ -314,7 +311,7 @@ impl KfxBook {
                 let mut body_html = String::new();
                 for st_sym in stories {
                     if let Some(st_val) = storylines_map.get(st_sym)
-                        && let Some(blocks) = st_val.get_field(146).and_then(|v| v.as_list())
+                        && let Some(blocks) = st_val.field(146).and_then(|v| v.as_list())
                     {
                         for blk in blocks {
                             render_kfx_block(blk, &ctx, &mut body_html);
@@ -325,10 +322,10 @@ impl KfxBook {
                 let sec_page_style = reading_order_secs
                     .get(idx)
                     .and_then(|s| sections_map.get(s))
-                    .and_then(|sv| sv.get_field(141))
+                    .and_then(|sv| sv.field(141))
                     .and_then(|v| v.as_list())
                     .and_then(|l| l.first())
-                    .and_then(|pt| pt.get_field(157).and_then(|v| v.as_symbol()));
+                    .and_then(|pt| pt.field(157).and_then(|v| v.as_symbol()));
                 let sec_dir = style_dir_info(sec_page_style, &styles_map)
                     .map(|(d, _)| d)
                     .or_else(|| {
@@ -679,13 +676,13 @@ fn style_dir_info(
 ) -> Option<(&'static str, &'static str)> {
     let sym_u32 = u32::try_from(style_sym?).ok()?;
     let style_val = styles_map.get(&sym_u32)?;
-    let dir_sym = style_val.get_field(682).and_then(|v| v.as_symbol())?;
+    let dir_sym = style_val.field(682).and_then(|v| v.as_symbol())?;
     let dir = match dir_sym {
         375 => "rtl",
         376 => "ltr",
         _ => return None,
     };
-    let bidi_sym = style_val.get_field(674).and_then(|v| v.as_symbol());
+    let bidi_sym = style_val.field(674).and_then(|v| v.as_symbol());
     let tag = match bidi_sym {
         Some(676) => "bdi",
         Some(677 | 678) => "bdo",
@@ -698,7 +695,7 @@ fn style_font_family(style_sym: Option<u64>, styles_map: &AHashMap<u32, IonValue
     let sym_u32 = u32::try_from(style_sym?).ok()?;
     let style_val = styles_map.get(&sym_u32)?;
     style_val
-        .get_field(11)
+        .field(11)
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -743,11 +740,11 @@ fn image_ext_from_meta(mime: &str, fmt_sym: Option<u64>, data: &[u8]) -> &'stati
 }
 
 fn extract_reading_order_sections(val: &IonValue, out: &mut Vec<u32>) {
-    let Some(orders) = val.get_field(169).and_then(|v| v.as_list()) else {
+    let Some(orders) = val.field(169).and_then(|v| v.as_list()) else {
         return;
     };
     for order in orders {
-        if let Some(secs) = order.get_field(170).and_then(|v| v.as_list()) {
+        if let Some(secs) = order.field(170).and_then(|v| v.as_list()) {
             for s in secs {
                 if let Some(sym_id) = s.as_symbol()
                     && let Ok(u) = u32::try_from(sym_id)
@@ -828,11 +825,11 @@ fn collect_storyline_eids(
 fn resolve_anchor_href(anc_sym: u64, ctx: &StructuredRenderCtx<'_>) -> Option<String> {
     let anc_id = u32::try_from(anc_sym).ok()?;
     let anc = ctx.anchors_map.get(&anc_id)?;
-    if let Some(uri) = anc.get_field(186).and_then(|v| v.as_str()) {
+    if let Some(uri) = anc.field(186).and_then(|v| v.as_str()) {
         return Some(uri.to_string());
     }
-    if let Some(pos) = anc.get_field(183)
-        && let Some(eid) = pos.get_field(155).and_then(|v| v.as_i64())
+    if let Some(pos) = anc.field(183)
+        && let Some(eid) = pos.field(155).and_then(|v| v.as_i64())
         && let Some(&target_sec) = ctx.eid_to_sec_idx.get(&eid)
     {
         return Some(format!("sec_{target_sec}.xhtml#eid_{eid}"));
@@ -846,7 +843,7 @@ fn render_text_with_style_events(
     ctx: &StructuredRenderCtx<'_>,
     out: &mut String,
 ) {
-    let Some(events) = blk.get_field(142).and_then(|v| v.as_list()) else {
+    let Some(events) = blk.field(142).and_then(|v| v.as_list()) else {
         out.push_str(&xml_escape(text));
         return;
     };
@@ -861,10 +858,10 @@ fn render_text_with_style_events(
     }
     let mut spans: Vec<InlineSpan<'_>> = Vec::new();
     for ev in events {
-        let Some(off) = ev.get_field(143).and_then(|v| v.as_i64()) else {
+        let Some(off) = ev.field(143).and_then(|v| v.as_i64()) else {
             continue;
         };
-        let Some(len) = ev.get_field(144).and_then(|v| v.as_i64()) else {
+        let Some(len) = ev.field(144).and_then(|v| v.as_i64()) else {
             continue;
         };
         if off < 0 || len <= 0 {
@@ -876,10 +873,10 @@ fn render_text_with_style_events(
             continue;
         }
         let href = ev
-            .get_field(179)
+            .field(179)
             .and_then(|v| v.as_symbol())
             .and_then(|anc_sym| resolve_anchor_href(anc_sym, ctx));
-        let ev_style = ev.get_field(157).and_then(|v| v.as_symbol());
+        let ev_style = ev.field(157).and_then(|v| v.as_symbol());
         let dir = style_dir_info(ev_style, ctx.styles_map);
         let font_family = style_font_family(ev_style, ctx.styles_map);
         if href.is_some() || dir.is_some() || font_family.is_some() {
@@ -952,20 +949,20 @@ fn resolve_block_text<'a>(
     blk: &'a IonValue,
     content_map: &'a AHashMap<u32, Vec<String>>,
 ) -> &'a str {
-    let Some(c_ref) = blk.get_field(145) else {
+    let Some(c_ref) = blk.field(145) else {
         return "";
     };
     if let Some(direct) = c_ref.as_str() {
         return direct;
     }
-    let Some(c_sym) = c_ref.get_field(4).and_then(|v| v.as_symbol()) else {
+    let Some(c_sym) = c_ref.field(4).and_then(|v| v.as_symbol()) else {
         return "";
     };
     let Ok(c_id) = u32::try_from(c_sym) else {
         return "";
     };
     let idx = c_ref
-        .get_field(403)
+        .field(403)
         .and_then(|v| v.as_i64())
         .unwrap_or(0)
         .max(0) as usize;
@@ -985,8 +982,8 @@ fn push_id_attr(eid: Option<i64>, ctx: &StructuredRenderCtx<'_>, out: &mut Strin
 }
 
 fn render_kfx_block(blk: &IonValue, ctx: &StructuredRenderCtx<'_>, out: &mut String) {
-    let type_sym = blk.get_field(159).and_then(|v| v.as_symbol());
-    let eid = blk.get_field(155).and_then(|v| v.as_i64());
+    let type_sym = blk.field(159).and_then(|v| v.as_symbol());
+    let eid = blk.field(155).and_then(|v| v.as_i64());
 
     match type_sym {
         Some(271) => {
@@ -994,7 +991,7 @@ fn render_kfx_block(blk: &IonValue, ctx: &StructuredRenderCtx<'_>, out: &mut Str
             push_id_attr(eid, ctx, out);
             out.push('>');
             let link_href = blk
-                .get_field(179)
+                .field(179)
                 .and_then(|v| v.as_symbol())
                 .and_then(|s| resolve_anchor_href(s, ctx));
             if let Some(href) = &link_href {
@@ -1003,12 +1000,12 @@ fn render_kfx_block(blk: &IonValue, ctx: &StructuredRenderCtx<'_>, out: &mut Str
                 out.push_str("\">");
             }
             if let Some(res_sym) = blk
-                .get_field(175)
+                .field(175)
                 .and_then(|v| v.as_symbol())
                 .and_then(|s| u32::try_from(s).ok())
                 && let Some(rel_path) = ctx.img_rel_paths.get(&res_sym)
             {
-                let alt = blk.get_field(584).and_then(|v| v.as_str()).unwrap_or("");
+                let alt = blk.field(584).and_then(|v| v.as_str()).unwrap_or("");
                 out.push_str("<img src=\"");
                 out.push_str(&xml_escape(rel_path));
                 out.push_str("\" alt=\"");
@@ -1024,28 +1021,28 @@ fn render_kfx_block(blk: &IonValue, ctx: &StructuredRenderCtx<'_>, out: &mut Str
             out.push_str("<table");
             push_id_attr(eid, ctx, out);
             out.push_str(">\n");
-            if let Some(rows) = blk.get_field(146).and_then(|v| v.as_list()) {
+            if let Some(rows) = blk.field(146).and_then(|v| v.as_list()) {
                 for row in rows {
-                    let row_eid = row.get_field(155).and_then(|v| v.as_i64());
+                    let row_eid = row.field(155).and_then(|v| v.as_i64());
                     out.push_str("<tr");
                     push_id_attr(row_eid, ctx, out);
                     out.push('>');
-                    if let Some(cells) = row.get_field(146).and_then(|v| v.as_list()) {
+                    if let Some(cells) = row.field(146).and_then(|v| v.as_list()) {
                         for cell in cells {
-                            let cell_eid = cell.get_field(155).and_then(|v| v.as_i64());
+                            let cell_eid = cell.field(155).and_then(|v| v.as_i64());
                             out.push_str("<td");
                             push_id_attr(cell_eid, ctx, out);
-                            if let Some(cs) = cell.get_field(148).and_then(|v| v.as_i64())
+                            if let Some(cs) = cell.field(148).and_then(|v| v.as_i64())
                                 && cs > 1
                             {
                                 out.push_str(&format!(" colspan=\"{cs}\""));
                             }
-                            if let Some(rs) = cell.get_field(149).and_then(|v| v.as_i64())
+                            if let Some(rs) = cell.field(149).and_then(|v| v.as_i64())
                                 && rs > 1
                             {
                                 out.push_str(&format!(" rowspan=\"{rs}\""));
                             }
-                            let cell_style = cell.get_field(157).and_then(|v| v.as_symbol());
+                            let cell_style = cell.field(157).and_then(|v| v.as_symbol());
                             if let Some((d, _)) = style_dir_info(cell_style, ctx.styles_map) {
                                 out.push_str(&format!(" dir=\"{d}\""));
                             }
@@ -1067,9 +1064,9 @@ fn render_kfx_block(blk: &IonValue, ctx: &StructuredRenderCtx<'_>, out: &mut Str
         }
         _ => {
             let text = resolve_block_text(blk, ctx.content_map);
-            let children = blk.get_field(146).and_then(|v| v.as_list());
+            let children = blk.field(146).and_then(|v| v.as_list());
             let nested_story = blk
-                .get_field(176)
+                .field(176)
                 .and_then(|v| v.as_symbol())
                 .and_then(|s| u32::try_from(s).ok())
                 .and_then(|id| ctx.storylines_map.get(&id));
@@ -1077,7 +1074,7 @@ fn render_kfx_block(blk: &IonValue, ctx: &StructuredRenderCtx<'_>, out: &mut Str
             if !text.is_empty() {
                 out.push_str("<p");
                 push_id_attr(eid, ctx, out);
-                let blk_style = blk.get_field(157).and_then(|v| v.as_symbol());
+                let blk_style = blk.field(157).and_then(|v| v.as_symbol());
                 if let Some((d, _)) = style_dir_info(blk_style, ctx.styles_map) {
                     out.push_str(&format!(" dir=\"{d}\""));
                 }
@@ -1113,7 +1110,7 @@ fn render_kfx_block(blk: &IonValue, ctx: &StructuredRenderCtx<'_>, out: &mut Str
                     }
                 }
                 if let Some(st_val) = nested_story
-                    && let Some(blocks) = st_val.get_field(146).and_then(|v| v.as_list())
+                    && let Some(blocks) = st_val.field(146).and_then(|v| v.as_list())
                 {
                     for child in blocks {
                         render_kfx_block(child, ctx, out);
@@ -1139,7 +1136,7 @@ fn parse_kfx_toc(
         return Vec::new();
     };
     for order in orders {
-        let Some(containers) = order.get_field(392).and_then(|v| v.as_list()) else {
+        let Some(containers) = order.field(392).and_then(|v| v.as_list()) else {
             continue;
         };
         for item in containers {
@@ -1156,10 +1153,10 @@ fn parse_kfx_toc(
                 }
                 other => other,
             };
-            if container.get_field(235).and_then(|v| v.as_symbol()) != Some(212) {
+            if container.field(235).and_then(|v| v.as_symbol()) != Some(212) {
                 continue;
             }
-            if let Some(entries) = container.get_field(247).and_then(|v| v.as_list()) {
+            if let Some(entries) = container.field(247).and_then(|v| v.as_list()) {
                 return parse_kfx_nav_units(entries, eid_to_sec_idx, counter);
             }
         }
@@ -1179,16 +1176,16 @@ fn parse_kfx_nav_units(
             v => v,
         };
         let label = inner
-            .get_field(241)
-            .and_then(|r| r.get_field(244))
+            .field(241)
+            .and_then(|r| r.field(244))
             .and_then(|v| v.as_str())
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or("Section")
             .to_string();
         let target_eid = inner
-            .get_field(246)
-            .and_then(|t| t.get_field(155))
+            .field(246)
+            .and_then(|t| t.field(155))
             .and_then(|v| v.as_i64());
         let sec_idx = target_eid
             .and_then(|eid| eid_to_sec_idx.get(&eid).copied())
@@ -1199,7 +1196,7 @@ fn parse_kfx_nav_units(
         *counter += 1;
 
         let subitems = inner
-            .get_field(247)
+            .field(247)
             .and_then(|v| v.as_list())
             .map(|children| parse_kfx_nav_units(children, eid_to_sec_idx, counter))
             .unwrap_or_default();
@@ -1428,23 +1425,23 @@ fn extract_ion_book_metadata(
 ) {
     // 491 = categorised_metadata; 258 = metadata (or 492 in simplified fixtures);
     // 492/493 = key, 493/494 = value
-    let Some(cats) = val.get_field(491).and_then(|v| v.as_list()) else {
+    let Some(cats) = val.field(491).and_then(|v| v.as_list()) else {
         return;
     };
     for cat in cats {
         let (entries, key_sym, val_sym) =
-            if let Some(list) = cat.get_field(258).and_then(|v| v.as_list()) {
+            if let Some(list) = cat.field(258).and_then(|v| v.as_list()) {
                 (list, 492, 307)
-            } else if let Some(list) = cat.get_field(492).and_then(|v| v.as_list()) {
+            } else if let Some(list) = cat.field(492).and_then(|v| v.as_list()) {
                 (list, 493, 494)
             } else {
                 continue;
             };
         for item in entries {
-            let Some(key) = item.get_field(key_sym).and_then(|v| v.as_str()) else {
+            let Some(key) = item.field(key_sym).and_then(|v| v.as_str()) else {
                 continue;
             };
-            let Some(val_str) = item.get_field(val_sym).and_then(|v| v.as_str()) else {
+            let Some(val_str) = item.field(val_sym).and_then(|v| v.as_str()) else {
                 continue;
             };
             let trimmed = val_str.trim();
@@ -1473,28 +1470,28 @@ fn extract_ion_book_metadata(
 
 fn extract_ion_legacy_metadata(val: &IonValue, metadata: &mut Metadata) {
     if metadata.title.is_empty()
-        && let Some(t) = val.get_field(153).and_then(|v| v.as_str())
+        && let Some(t) = val.field(153).and_then(|v| v.as_str())
         && !t.trim().is_empty()
     {
         metadata.title = t.trim().to_string();
     }
     if metadata.identifier.is_none()
-        && let Some(id) = val.get_field(224).and_then(|v| v.as_str())
+        && let Some(id) = val.field(224).and_then(|v| v.as_str())
         && !id.trim().is_empty()
     {
         metadata.identifier = Some(id.trim().to_string());
     }
-    if let Some(a) = val.get_field(222).and_then(|v| v.as_str())
+    if let Some(a) = val.field(222).and_then(|v| v.as_str())
         && !a.trim().is_empty()
     {
         metadata.creators.push(a.trim().to_string());
     }
-    if let Some(p) = val.get_field(232).and_then(|v| v.as_str())
+    if let Some(p) = val.field(232).and_then(|v| v.as_str())
         && !p.trim().is_empty()
     {
         metadata.publishers.push(p.trim().to_string());
     }
-    if let Some(l) = val.get_field(161).and_then(|v| v.as_str())
+    if let Some(l) = val.field(161).and_then(|v| v.as_str())
         && !l.trim().is_empty()
     {
         metadata.languages.push(l.trim().to_string());
@@ -1503,7 +1500,7 @@ fn extract_ion_legacy_metadata(val: &IonValue, metadata: &mut Metadata) {
 
 fn extract_ion_content_list(val: &IonValue, out: &mut Vec<String>) {
     // 146 = content_list
-    if let Some(list) = val.get_field(146).and_then(|v| v.as_list()) {
+    if let Some(list) = val.field(146).and_then(|v| v.as_list()) {
         for item in list {
             if let Some(s) = item.as_str() {
                 let t = s.trim();

@@ -36,7 +36,7 @@ impl KfxContainer {
     /// (including `wasm32`, a first-class target here) a plain cast silently truncates, so a
     /// crafted `0x1_0000_0100` becomes `0x100` and yields a wrong-but-in-bounds slice instead of
     /// an error.
-    pub fn get_entry_payload<'a>(&'a self, entry: &KfxIndexEntry) -> Option<&'a [u8]> {
+    pub fn entry_payload<'a>(&'a self, entry: &KfxIndexEntry) -> Option<&'a [u8]> {
         let len = usize::try_from(entry.length).ok()?;
         let off = usize::try_from(entry.offset).ok()?;
         if off.checked_add(len)? <= self.payload.len() {
@@ -54,7 +54,11 @@ impl KfxContainer {
     }
 
     /// Parse raw container bytes into KfxContainer.
-    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+    pub fn parse(bytes: &[u8]) -> Result<Self, crate::error::EbookError> {
+        Self::parse_inner(bytes).map_err(crate::error::EbookError::InvalidFormat)
+    }
+
+    fn parse_inner(bytes: &[u8]) -> Result<Self, String> {
         if !Self::is_kfx(bytes) {
             return Err("Invalid KFX container magic bytes".to_string());
         }
@@ -89,10 +93,10 @@ impl KfxContainer {
         {
             is_ion_container = true;
             if let Some(idx_off) = info
-                .get_field(crate::kfx::symbols::SYM_INDEX_TABLE_OFFSET as u64)
+                .field(crate::kfx::symbols::SYM_INDEX_TABLE_OFFSET as u64)
                 .and_then(|v| v.as_u64())
                 && let Some(idx_len) = info
-                    .get_field(crate::kfx::symbols::SYM_INDEX_TABLE_LENGTH as u64)
+                    .field(crate::kfx::symbols::SYM_INDEX_TABLE_LENGTH as u64)
                     .and_then(|v| v.as_u64())
             {
                 curr_offset = idx_off as usize;
@@ -101,10 +105,10 @@ impl KfxContainer {
                 index_count = 0;
             }
             if let Some(sym_off) = info
-                .get_field(crate::kfx::symbols::SYM_DOC_SYMBOL_OFFSET as u64)
+                .field(crate::kfx::symbols::SYM_DOC_SYMBOL_OFFSET as u64)
                 .and_then(|v| v.as_u64())
                 && let Some(sym_len) = info
-                    .get_field(crate::kfx::symbols::SYM_DOC_SYMBOL_LENGTH as u64)
+                    .field(crate::kfx::symbols::SYM_DOC_SYMBOL_LENGTH as u64)
                     .and_then(|v| v.as_u64())
             {
                 let so = sym_off as usize;
@@ -234,7 +238,7 @@ fn parse_doc_symbols(bytes: &[u8]) -> Vec<String> {
     if let Ok(vals) = crate::kfx::ion::decode_stream(bytes) {
         for v in vals {
             // `$ion_symbol_table` field `symbols` has system symbol ID 7
-            if let Some(list) = v.get_field(7).and_then(|f| f.as_list()) {
+            if let Some(list) = v.field(7).and_then(|f| f.as_list()) {
                 for item in list {
                     if let Some(s) = item.as_str() {
                         out.push(s.to_string());

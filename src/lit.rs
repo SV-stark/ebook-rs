@@ -934,19 +934,29 @@ fn decode_lit_content_stream(raw: &[u8]) -> String {
             c
         } else {
             match std::str::from_utf8(&raw[i..]) {
-                Ok(s) => {
-                    let c = s.chars().next().unwrap();
-                    i += c.len_utf8();
-                    c
-                }
-                Err(e) => {
-                    if e.valid_up_to() > 0 {
-                        // SAFETY: std::str::from_utf8 guarantees `raw[i..i + e.valid_up_to()]` is valid UTF-8.
-                        let s =
-                            unsafe { std::str::from_utf8_unchecked(&raw[i..i + e.valid_up_to()]) };
-                        let c = s.chars().next().unwrap();
+                Ok(s) => match s.chars().next() {
+                    Some(c) => {
                         i += c.len_utf8();
                         c
+                    }
+                    None => break,
+                },
+                Err(e) => {
+                    let valid_up_to = e.valid_up_to();
+                    if valid_up_to > 0 {
+                        match std::str::from_utf8(&raw[i..i + valid_up_to])
+                            .ok()
+                            .and_then(|s| s.chars().next())
+                        {
+                            Some(c) => {
+                                i += c.len_utf8();
+                                c
+                            }
+                            None => {
+                                i += 1;
+                                continue;
+                            }
+                        }
                     } else {
                         i += 1;
                         continue;
@@ -1419,7 +1429,7 @@ pub fn export_lit_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
     let mut sec1_plain = Vec::new();
     let mut manifest_items: Vec<(String, String, String, usize, usize)> = Vec::new();
     for idx in 0..book.spine().len() {
-        let Ok(sec) = book.get_section(idx) else {
+        let Ok(sec) = book.section(idx) else {
             continue;
         };
         let html_str = if !sec.raw_html.trim().is_empty() {

@@ -66,7 +66,10 @@ impl PyBook {
     ///
     /// Supports EPUB 2/3, KFX, MOBI, AZW3, FB2, LIT, CBZ, PDF, ODT, TXT, MD.
     #[staticmethod]
-    #[allow(clippy::needless_pass_by_value)] // PyO3 requires owned PathBuf for FromPyObject conversion
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "PyO3 requires owned PathBuf for FromPyObject conversion"
+    )]
     pub fn open(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Self> {
         py.detach(|| Book::from_file(&path))
             .map(|book| PyBook { inner: book })
@@ -122,21 +125,21 @@ impl PyBook {
     /// Retrieve raw resource bytes and MIME type by archive path.
     pub fn get_resource_bytes(&self, py: Python<'_>, path: &str) -> PyResult<(Vec<u8>, String)> {
         let p = path.to_string();
-        py.detach(|| self.inner.get_resource_bytes(&p))
+        py.detach(|| self.inner.resource_bytes(&p))
             .map(|(b, m)| (b, m.to_string()))
             .map_err(|e| PyKeyError::new_err(e.to_string()))
     }
 
     /// Retrieve processed Section object by 0-based spine index.
     pub fn get_section(&self, py: Python<'_>, index: usize) -> PyResult<PySection> {
-        py.detach(|| self.inner.get_section(index))
+        py.detach(|| self.inner.section(index))
             .map(|section| PySection { inner: section })
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     /// Retrieve rendered HTML section content by 0-based spine index.
     pub fn get_section_html(&self, py: Python<'_>, index: usize) -> PyResult<String> {
-        py.detach(|| self.inner.get_section(index))
+        py.detach(|| self.inner.section(index))
             .map(|section| section.processed_html)
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
@@ -149,7 +152,7 @@ impl PyBook {
             .iter()
             .position(|s| s.href == href || s.full_path == href)
             .ok_or_else(|| PyKeyError::new_err(format!("Section href not found: {}", href)))?;
-        self.get_section(py, index)
+        self.section(py, index)
     }
 
     /// Generate AI / RAG document chunks with CFI citation anchors as JSON.

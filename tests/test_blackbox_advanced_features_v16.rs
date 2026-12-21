@@ -1,7 +1,9 @@
+use ebook_rs::TxtBook;
+#[cfg(feature = "uniffi")]
+use ebook_rs::UniBook;
 use ebook_rs::media_overlay::MediaOverlayPackage;
 use ebook_rs::optimizer::{EpubOptimizer, EpubOptimizerOptions};
 use ebook_rs::paginator::{ReflowPaginator, WritingMode};
-use ebook_rs::{TxtBook, UniBook};
 
 #[test]
 fn test_vertical_cjk_and_rtl_paginator() {
@@ -116,7 +118,7 @@ Here is **bold text**, *italic emphasis*, and `inline code`.
         Some("A comprehensive guide to high performance parsers")
     );
 
-    let sec_html = &book.get_section(0).unwrap().processed_html;
+    let sec_html = &book.section(0).unwrap().processed_html;
     // Verify wikilinks rendered as <a> tags
     assert!(
         sec_html.contains("<a href=\"#ch-next-chapter\" class=\"wikilink\">Next Chapter</a>")
@@ -167,6 +169,7 @@ fn test_epub3_optimizer_and_minifier() {
     assert!(!opt_bytes.is_empty());
 }
 
+#[cfg(feature = "uniffi")]
 #[test]
 fn test_uniffi_unibook_wrapper() {
     let md = "# UniFFI Test Book\n\nFirst paragraph for mobile reader verification.";

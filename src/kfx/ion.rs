@@ -68,7 +68,7 @@ impl IonValue {
         }
     }
 
-    pub fn get_field(&self, field_sym: u64) -> Option<&IonValue> {
+    pub fn field(&self, field_sym: u64) -> Option<&IonValue> {
         self.as_struct()?
             .iter()
             .find(|(k, _)| *k == field_sym)
@@ -212,7 +212,11 @@ pub fn encode_stream(values: &[IonValue]) -> Vec<u8> {
 }
 
 /// Decode a complete Ion 1.0 binary stream (must start with `ION_BVM`).
-pub fn decode_stream(data: &[u8]) -> Result<Vec<IonValue>, String> {
+pub fn decode_stream(data: &[u8]) -> Result<Vec<IonValue>, crate::error::EbookError> {
+    decode_stream_inner(data).map_err(crate::error::EbookError::InvalidFormat)
+}
+
+fn decode_stream_inner(data: &[u8]) -> Result<Vec<IonValue>, String> {
     if data.len() < 4 || data[..4] != ION_BVM {
         return Err("Missing Ion 1.0 BVM".to_string());
     }

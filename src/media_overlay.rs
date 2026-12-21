@@ -237,7 +237,14 @@ pub struct MediaOverlayPackage {
 
 impl MediaOverlayPackage {
     /// Parse SMIL XML content into a `MediaOverlayPackage`.
-    pub fn parse_smil(xml_content: &str, smil_path: &str) -> Result<Self, String> {
+    pub fn parse_smil(
+        xml_content: &str,
+        smil_path: &str,
+    ) -> Result<Self, crate::error::EbookError> {
+        Self::parse_smil_inner(xml_content, smil_path).map_err(crate::error::EbookError::Xml)
+    }
+
+    fn parse_smil_inner(xml_content: &str, smil_path: &str) -> Result<Self, String> {
         let doc = crate::dom::parse_xml_document(xml_content)
             .map_err(|e| format!("XML parse error in SMIL file {}: {}", smil_path, e))?;
 
@@ -459,10 +466,13 @@ impl MediaOverlayPackage {
     }
 
     /// Generate JSON manifest for Web Audio API playback synchronization.
-    pub fn generate_web_audio_manifest(&self) -> Result<String, String> {
+    pub fn generate_web_audio_manifest(&self) -> Result<String, crate::error::EbookError> {
         let cue_sheet = self.to_karaoke_cue_sheet();
-        serde_json::to_string_pretty(&cue_sheet)
-            .map_err(|e| format!("Failed to serialize Web Audio karaoke cue sheet: {}", e))
+        serde_json::to_string_pretty(&cue_sheet).map_err(|e| {
+            crate::error::EbookError::Custom(format!(
+                "Failed to serialize Web Audio karaoke cue sheet: {e}"
+            ))
+        })
     }
 
     /// Lookup audio clip timing for a specific text target href or element ID.
@@ -514,9 +524,12 @@ impl MediaOverlayPackage {
     }
 
     /// Serialize SMIL Media Overlay Package to JSON string.
-    pub fn to_smil_json(&self) -> Result<String, String> {
-        serde_json::to_string_pretty(self)
-            .map_err(|e| format!("Failed to serialize SMIL Media Overlay to JSON: {}", e))
+    pub fn to_smil_json(&self) -> Result<String, crate::error::EbookError> {
+        serde_json::to_string_pretty(self).map_err(|e| {
+            crate::error::EbookError::Custom(format!(
+                "Failed to serialize SMIL Media Overlay to JSON: {e}"
+            ))
+        })
     }
 }
 

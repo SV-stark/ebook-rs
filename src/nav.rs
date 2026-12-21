@@ -119,7 +119,14 @@ pub struct PageListItem {
 }
 
 /// Parse EPUB 2 NCX document (`toc.ncx`).
-pub fn parse_ncx(xml_content: &str, ncx_path: &str) -> Result<Vec<NavPoint>, String> {
+pub fn parse_ncx(
+    xml_content: &str,
+    ncx_path: &str,
+) -> Result<Vec<NavPoint>, crate::error::EbookError> {
+    parse_ncx_inner(xml_content, ncx_path).map_err(crate::error::EbookError::Xml)
+}
+
+fn parse_ncx_inner(xml_content: &str, ncx_path: &str) -> Result<Vec<NavPoint>, String> {
     let repaired_xml;
     let effective_xml = match crate::dom::parse_xml_document(xml_content) {
         Ok(_) => xml_content,
@@ -223,7 +230,14 @@ fn parse_ncx_navpoint(node: &roxmltree::Node, base_dir: &str, depth: usize) -> O
 }
 
 /// Parse EPUB 3 Navigation Document (`nav.xhtml`).
-pub fn parse_nav_xhtml(html_content: &str, nav_path: &str) -> Result<Vec<NavPoint>, String> {
+pub fn parse_nav_xhtml(
+    html_content: &str,
+    nav_path: &str,
+) -> Result<Vec<NavPoint>, crate::error::EbookError> {
+    parse_nav_xhtml_inner(html_content, nav_path).map_err(crate::error::EbookError::Xml)
+}
+
+fn parse_nav_xhtml_inner(html_content: &str, nav_path: &str) -> Result<Vec<NavPoint>, String> {
     let repaired_xml;
     let effective_xml = match crate::dom::parse_xml_document(html_content) {
         Ok(_) => html_content,

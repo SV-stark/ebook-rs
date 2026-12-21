@@ -68,7 +68,11 @@ pub struct OpdsFeed {
 
 impl OpdsFeed {
     /// Parse OPDS 1.2 Atom XML Feed.
-    pub fn parse_atom_xml(xml: &str) -> Result<Self, String> {
+    pub fn parse_atom_xml(xml: &str) -> Result<Self, crate::error::EbookError> {
+        Self::parse_atom_xml_inner(xml).map_err(crate::error::EbookError::Xml)
+    }
+
+    fn parse_atom_xml_inner(xml: &str) -> Result<Self, String> {
         let doc = crate::dom::parse_xml_document(xml)
             .map_err(|e| format!("Failed to parse OPDS Atom XML feed: {}", e))?;
 
@@ -165,7 +169,11 @@ impl OpdsFeed {
     }
 
     /// Parse OPDS 2.0 JSON Feed.
-    pub fn parse_json(json_str: &str) -> Result<Self, String> {
+    pub fn parse_json(json_str: &str) -> Result<Self, crate::error::EbookError> {
+        Self::parse_json_inner(json_str).map_err(crate::error::EbookError::InvalidFormat)
+    }
+
+    fn parse_json_inner(json_str: &str) -> Result<Self, String> {
         let v: serde_json::Value = serde_json::from_str(json_str)
             .map_err(|e| format!("Failed to parse OPDS 2.0 JSON: {}", e))?;
 

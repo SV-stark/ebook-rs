@@ -48,10 +48,15 @@ impl ReaderServer {
     ///
     /// # Errors
     /// Returns an error if `token` is empty or whitespace-only.
-    pub fn try_with_auth_token(mut self, token: impl Into<String>) -> Result<Self, String> {
+    pub fn try_with_auth_token(
+        mut self,
+        token: impl Into<String>,
+    ) -> Result<Self, crate::error::EbookError> {
         let token = token.into();
         if token.trim().is_empty() {
-            return Err("auth token must not be empty".to_string());
+            return Err(crate::error::EbookError::InvalidFormat(
+                "auth token must not be empty".to_string(),
+            ));
         }
         self.auth_token = Some(token);
         Ok(self)
@@ -83,19 +88,18 @@ impl ReaderServer {
 
     /// Attach a custom [`crate::mcp::McpToolRegistry`] to the `/api/mcp` endpoint.
     #[must_use]
-    pub fn with_mcp_registry(mut self, registry: Arc<crate::mcp::McpToolRegistry>) -> Self {
-        self.mcp_registry = Some(registry);
+    pub fn with_mcp_registry(mut self, registry: crate::mcp::McpToolRegistry) -> Self {
+        self.mcp_registry = Some(Arc::new(registry));
         self
     }
 
     /// Start listening and serving incoming HTTP requests.
     /// P6 & B7 Fix: Thread-pool request dispatching with rwlock poison protection.
-    pub fn listen(&self) -> Result<(), String> {
+    pub fn listen(&self) -> Result<(), crate::error::EbookError> {
         let addr = format!("127.0.0.1:{}", self.port);
-        let server = Arc::new(
-            Server::http(&addr)
-                .map_err(|e| format!("Failed to start server on {}: {}", addr, e))?,
-        );
+        let server = Arc::new(Server::http(&addr).map_err(|e| {
+            crate::error::EbookError::Io(format!("Failed to start server on {addr}: {e}"))
+        })?);
         println!(
             "🚀 EBook-RS Reader Server listening on http://localhost:{}",
             self.port
@@ -435,7 +439,7 @@ impl ReaderServer {
                             }
                         };
                         let book = book_arc.read().unwrap_or_else(|e| e.into_inner());
-                        match book.get_section(sec_idx) {
+                        match book.section(sec_idx) {
                             Ok(sec) => {
                                 send_text(
                                     request,
@@ -476,7 +480,7 @@ impl ReaderServer {
                             .to_string();
                         let book = book_arc.read().unwrap_or_else(|e| e.into_inner());
 
-                        match book.get_resource_bytes(&decoded_path) {
+                        match book.resource_bytes(&decoded_path) {
                             Ok((bytes, mime)) => {
                                 // Raw archive bytes are served in the reader's own origin, so
                                 // serving active content types (XHTML/SVG/JS) here would hand an

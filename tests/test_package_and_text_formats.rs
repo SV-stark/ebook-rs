@@ -82,7 +82,7 @@ fn tier1_kepub_roundtrip_instruments_kobo_spans() {
     let kepub = book.export_kepub_bytes().expect("KEPUB export");
     let parsed = Book::from_bytes(&kepub).expect("KEPUB parse");
     assert_eq!(parsed.metadata().title, "Tier One Sample Book");
-    let sec = parsed.get_section(0).unwrap();
+    let sec = parsed.section(0).unwrap();
     assert!(sec.raw_html.contains("id=\"book-columns\""));
     assert!(sec.raw_html.contains("id=\"book-inner\""));
     assert!(sec.raw_html.contains("class=\"koboSpan\""));
@@ -102,7 +102,7 @@ fn tier1_txt_and_md_roundtrip() {
     let parsed_txt = Book::from_bytes_with_title(&txt, "sample.txt").unwrap();
     assert!(
         parsed_txt
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Quoted wisdom.")
@@ -136,7 +136,7 @@ fn tier1_fb2_roundtrip_with_images_and_metadata() {
     assert_eq!(parsed.metadata().title, "Tier One Sample Book");
     assert!(
         parsed
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Quoted wisdom.")
@@ -157,7 +157,7 @@ fn tier1_html_standalone_roundtrip() {
     assert_eq!(parsed.metadata().creators, vec!["Ada Lovelace".to_string()]);
     assert!(
         parsed
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("First sentence here.")
@@ -174,7 +174,7 @@ fn tier1_htmlz_txtz_zip_roundtrip() {
     assert!(parsed_htmlz.cover_image().is_some());
     assert!(
         parsed_htmlz
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("Quoted wisdom.")
@@ -186,7 +186,7 @@ fn tier1_htmlz_txtz_zip_roundtrip() {
     assert!(parsed_txtz.cover_image().is_some());
     assert!(
         parsed_txtz
-            .get_section(0)
+            .section(0)
             .unwrap()
             .plain_text
             .contains("First sentence here.")
@@ -228,7 +228,7 @@ fn tier1_tcr_roundtrip_and_malformed_guard() {
     assert!(tcr.starts_with(b"!!8-Bit!!"));
 
     let parsed = Book::from_bytes_with_title(&tcr, "sample.tcr").expect("TCR parse");
-    let text = &parsed.get_section(0).unwrap().plain_text;
+    let text = &parsed.section(0).unwrap().plain_text;
     assert!(text.contains("Tier One Sample Book"));
     assert!(text.contains("First sentence here."));
     assert!(text.contains("Quoted wisdom."));

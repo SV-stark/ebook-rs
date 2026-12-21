@@ -100,7 +100,7 @@ fn test_smooth_progression_and_reverse_lookup() {
 
 #[test]
 fn test_book_progress_and_locator_without_generate_locations() {
-    use ebook_rs::{Book, UniBook, generate_sample_epub};
+    use ebook_rs::{Book, generate_sample_epub};
 
     // 1. TxtBook without calling generate_locations()
     let md =
@@ -148,13 +148,16 @@ fn test_book_progress_and_locator_without_generate_locations() {
     assert!(epub_prog.total_locations >= 1);
 
     // 3. UniBook JSON progress methods
-    let uni = UniBook::from_bytes(epub_bytes).unwrap();
-    let locs_json = uni.get_locations_json().unwrap();
-    assert!(locs_json.contains("total_locations"));
-    let loc_json = uni.to_readium_locator_json(0, 0).unwrap();
-    assert!(loc_json.contains("totalProgression"));
-    let prog_json = uni.get_book_progress_json(0, 0, Some(250)).unwrap();
-    assert!(prog_json.contains("\"words_per_minute\":250"));
-    let rev_json = uni.locator_from_progression_json(0.5).unwrap();
-    assert!(rev_json.contains("totalProgression"));
+    #[cfg(feature = "uniffi")]
+    {
+        let uni = ebook_rs::UniBook::from_bytes(epub_bytes).unwrap();
+        let locs_json = uni.get_locations_json().unwrap();
+        assert!(locs_json.contains("total_locations"));
+        let loc_json = uni.to_readium_locator_json(0, 0).unwrap();
+        assert!(loc_json.contains("totalProgression"));
+        let prog_json = uni.get_book_progress_json(0, 0, Some(250)).unwrap();
+        assert!(prog_json.contains("\"words_per_minute\":250"));
+        let rev_json = uni.locator_from_progression_json(0.5).unwrap();
+        assert!(rev_json.contains("totalProgression"));
+    }
 }

@@ -14,6 +14,16 @@ pub struct SearchResult {
     pub match_len: usize,
 }
 
+/// Case-sensitivity mode for full-text search.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum CaseSensitivity {
+    /// Match ignoring ASCII/Unicode letter case.
+    #[default]
+    Insensitive,
+    /// Match exact letter case.
+    Sensitive,
+}
+
 /// Full-text search engine across chapter sections.
 pub struct SearchEngine;
 
@@ -25,8 +35,12 @@ pub const ABSOLUTE_MAX_RESULTS: usize = 5000;
 
 impl SearchEngine {
     /// Perform full-text search over a slice of sections using the default result cap.
-    pub fn search(sections: &[Section], query: &str, case_sensitive: bool) -> Vec<SearchResult> {
-        Self::search_limited(sections, query, case_sensitive, None)
+    pub fn search(
+        sections: &[Section],
+        query: &str,
+        case_sensitivity: CaseSensitivity,
+    ) -> Vec<SearchResult> {
+        Self::search_limited(sections, query, case_sensitivity, None)
     }
 
     /// Perform full-text search, stopping once `max_results` matches have been collected.
@@ -40,9 +54,10 @@ impl SearchEngine {
     pub fn search_limited(
         sections: &[Section],
         query: &str,
-        case_sensitive: bool,
+        case_sensitivity: CaseSensitivity,
         max_results: Option<usize>,
     ) -> Vec<SearchResult> {
+        let case_sensitive = case_sensitivity == CaseSensitivity::Sensitive;
         let limit = max_results
             .unwrap_or(DEFAULT_MAX_RESULTS)
             .min(ABSOLUTE_MAX_RESULTS);
@@ -375,7 +390,7 @@ impl SearchEngine {
     }
 }
 
-/// Extract snippet window surrounding a match without converting the entire string to a Vec<char>.
+/// Extract snippet window surrounding a match without converting the entire string to a `Vec<char>`.
 ///
 /// `is_ascii` must be computed once by the caller: `text.is_ascii()` is itself an O(n) scan of the
 /// whole section, so calling it per match made snippet extraction cost
@@ -470,7 +485,7 @@ mod tests {
             viewport_height: None,
         };
 
-        let results = SearchEngine::search(&[sec], "Rust", false);
+        let results = SearchEngine::search(&[sec], "Rust", CaseSensitivity::Insensitive);
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].spine_index, 0);
         assert!(results[0].snippet.contains("Rust"));
@@ -492,7 +507,7 @@ mod tests {
             viewport_height: None,
         };
 
-        let results = SearchEngine::search(&[sec], "foo", false);
+        let results = SearchEngine::search(&[sec], "foo", CaseSensitivity::Insensitive);
         assert_eq!(results.len(), 1);
         assert!(results[0].snippet.contains("foo"));
     }
@@ -515,7 +530,8 @@ mod tests {
             viewport_width: None,
             viewport_height: None,
         };
-        let results = SearchEngine::search_limited(&[sec], "a", false, Some(42));
+        let results =
+            SearchEngine::search_limited(&[sec], "a", CaseSensitivity::Insensitive, Some(42));
         assert_eq!(results.len(), 42);
     }
 

@@ -364,12 +364,12 @@ fn render_cache_tracks_script_gate() {
 
     // Scripted content allowed: the script is preserved and cached under that key.
     book.layout_mut().allow_scripted_content = true;
-    let with_script = book.get_section(0).unwrap();
+    let with_script = book.section(0).unwrap();
     assert!(with_script.processed_html.contains("<script>"));
 
     // Directly mutating the layout must not return the stale cached rendering.
     book.layout_mut().allow_scripted_content = false;
-    let sanitized = book.get_section(0).unwrap();
+    let sanitized = book.section(0).unwrap();
     assert!(
         !sanitized.processed_html.contains("<script>"),
         "cached rendering served past a script-policy change"
@@ -420,7 +420,7 @@ fn scheme_prefix_consumes_literal_whitespace_in_scheme() {
         viewport_width: None,
         viewport_height: None,
     });
-    let sanitized = book.get_section(0).unwrap();
+    let sanitized = book.section(0).unwrap();
     assert!(
         sanitized.processed_html.contains("#disabled_uri:alert(1)"),
         "scheme with literal tab was not properly neutralized: {}",
@@ -535,11 +535,11 @@ fn render_cache_tracks_rtl_direction_changes() {
         viewport_height: None,
     });
 
-    let ltr = book.get_section(0).unwrap();
+    let ltr = book.section(0).unwrap();
     assert!(!ltr.processed_html.contains("dir=\"rtl\""));
 
     book.opf_mut().metadata.direction = ebook_rs::PageProgressionDirection::Rtl;
-    let rtl = book.get_section(0).unwrap();
+    let rtl = book.section(0).unwrap();
     assert!(rtl.processed_html.contains("dir=\"rtl\""));
 }
 
