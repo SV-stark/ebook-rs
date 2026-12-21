@@ -115,6 +115,37 @@
 
 See [`docs/BENCHMARKS_AND_COMPLIANCE.md`](docs/BENCHMARKS_AND_COMPLIANCE.md) for the competitive matrix against `foliate-js`, `epub.js`, `Readium`, and `Calibre`.
 
+### Latest Re-Run: `ebook-rs v0.23.1` vs Calibre 9.21 (CLI Wall-Clock)
+
+Measured on `samples/` with release `ebook-rs.exe` vs `calibre 9.21` (`ebook-meta.exe` / `ebook-convert.exe`):
+
+| Format / File | `parse --json` (`ebook-rs`) | `ebook-meta` (Calibre 9.21) | Speedup |
+|---|---:|---:|---:|
+| EPUB 2 (`934 KB`) | 576.9 ms\* | 991.0 ms | **1.7×** |
+| EPUB 3 (`933 KB`) | 160.5 ms | 1,114.5 ms | **6.9×** |
+| AZW3 (`1,007 KB`) | 179.8 ms | 1,107.8 ms | **6.2×** |
+| DOCX (`924 KB`) | 145.4 ms | 1,136.0 ms | **7.8×** |
+| FB2 (`1,333 KB`) | 37.3 ms | 1,143.0 ms | **30.7×** |
+| MOBI (`4,451 KB`) | 177.5 ms | 1,029.4 ms | **5.8×** |
+| LIT (`947 KB`) | 184.1 ms | 1,081.7 ms | **5.9×** |
+| KFX (`1,107 KB`) | 164.9 ms | 2,744.9 ms | **16.6×** |
+| RTF (`8,441 KB`) | 738.2 ms | 1,152.7 ms | **1.6×** |
+| TXT (`140 KB`) | 282.6 ms | 990.4 ms | **3.5×** |
+| CBZ (`20,949 KB`) | 312.0 ms | 1,132.0 ms | **3.6×** |
+
+\* First invocation includes cold process/cache warmup on Windows; all runs exited `0`.
+
+| Conversion (to EPUB) | `ebook-rs convert` | `ebook-convert` (Calibre 9.21) | Speedup |
+|---|---:|---:|---:|
+| MOBI (`4,451 KB`) | 380.4 ms | 3,541.9 ms | **9.3×** |
+| AZW3 (`1,007 KB`) | 212.5 ms | 2,913.5 ms | **13.7×** |
+| FB2 (`1,333 KB`) | 258.0 ms | 2,594.3 ms | **10.1×** |
+| DOCX (`924 KB`) | 235.2 ms | 2,608.2 ms | **11.1×** |
+| LIT (`947 KB`) | 192.1 ms | 2,955.2 ms | **15.4×** |
+| TXT (`140 KB`) | 189.9 ms | 2,912.6 ms | **15.3×** |
+
+---
+
 ## ⚡ Format Conversion Benchmark (`ebook-rs` vs Calibre `ebook-convert`)
 
 Empirically measured 3-run median conversion benchmark on **ebook-rs v0.19.0** (`--release`) vs **Calibre 9.18** (`ebook-convert` / `KFX Input 2.34.2` / `KFX Output` + Kindle Previewer) on Windows 11 / AMD Ryzen 9 / PCIe 4.0 NVMe:
@@ -209,7 +240,7 @@ Add `ebook-rs` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-ebook-rs = "0.22.0"
+ebook-rs = "0.23.1"
 ```
 
 Or install via `cargo`:
@@ -236,14 +267,14 @@ fn main() -> Result<()> {
     // 1. Open any eBook file (EPUB, MOBI, KFX, PDF, FB2, CBZ, TXT, MD, ...)
     let book = Book::from_file("books/alice.epub")?;
     // Or configure passphrase / lazy hydration / mmap via the builder:
-    // let book = Book::options().passphrase("secret").lazy(true).open_file("protected.epub")?;
+    // let book = Book::options().passphrase("secret").enable_lazy().open_file("protected.epub")?;
 
     println!("📖 Title: {}", book.metadata().title);
     println!("✍️ Author: {}", book.metadata().creators.join(", "));
     println!("📚 Total Sections: {}", book.sections().len());
 
     // 2. Read chapter section content
-    let section = book.get_section(0)?;
+    let section = book.section(0)?;
     println!("Chapter 1 Plain Text:\n{}", section.plain_text);
 
     // 3. Perform SIMD full-text search (scans pre-lowercased section text)

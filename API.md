@@ -22,7 +22,7 @@
 13. [Code Block Syntax Highlighter & Extractor (`ebook_rs::SyntaxHighlightEngine`)](#13-code-block-syntax-highlighter--extractor-ebook_rssyntaxhighlightengine)
 14. [Synthetic FXL 2-Page Spreads (`SyntheticSpread`)](#14-synthetic-fxl-2-page-spreads-syntheticspread)
 15. [Table of Contents Deep Search & Flattening (`NavPoint::search`, `NavPoint::flatten`)](#15-table-of-contents-deep-search--flattening-navpointsearch-navpointflatten)
-16. [SpeechSynthesis TTS Word Synchronizer (`TtsWordToken`, `get_tts_tokens`)](#16-speechsynthesis-tts-word-synchronizer-ttswordtoken-get_tts_tokens)
+16. [SpeechSynthesis TTS Word Synchronizer (`TtsWordToken`, `tts_tokens`)](#16-speechsynthesis-tts-word-synchronizer-ttswordtoken-tts_tokens)
 17. [Universal EPUB 3 Exporter (`book.export_epub3_bytes()`)](#17-universal-epub-3-exporter-bookexport_epub3_bytes)
 18. [Zero-Copy Memory-Mapped I/O (`Book::from_mmap`)](#18-zero-copy-memory-mapped-io-bookfrom_mmap)
 19. [Lightweight DOM AST Tree (`EbookDomTree`, `DomNode`)](#19-lightweight-dom-ast-tree-ebookdomtree-domnode)
@@ -83,7 +83,7 @@ let book = Book::from_file("sample.docx")?;
 // Or use the BookOpenOptions builder for passphrase, lazy hydration, fallback title, or mmap:
 let lazy_lcp_book = Book::options()
     .passphrase("user_passphrase")
-    .lazy(true)
+    .enable_lazy()
     .open_file("protected.epub")?;
 
 // Open lazily from a file path (sections hydrated on demand)
@@ -119,7 +119,7 @@ fn load(path: &str) -> Result<Book> {
 
 ### Render Cache (`book.render_cache`, `RenderCacheKey`)
 
-`get_section` memoizes its rendered output in `book.render_cache`. Entries are keyed by
+`section` memoizes its rendered output in `book.render_cache`. Entries are keyed by
 `RenderCacheKey`, which packs the section index together with every input that affects the output:
 `layout.allow_scripted_content` (the script-stripping gate), the number of registered
 `before_display_hooks`, and the source HTML length. Keying on the index alone returned a stale
@@ -141,12 +141,12 @@ let key = RenderCacheKey {
     hook_count: book.before_display_hooks().len(),
     source_len: book.sections()[0].raw_html.len(),
 };
-let _section = book.get_section(key.index)?;
+let _section = book.section(key.index)?;
 ```
 
 ### CFI Position Resolution & DOM Anchoring
 
-`get_section_by_cfi` historically discarded the in-section offset. The new helpers preserve it for
+`section_by_cfi` historically discarded the in-section offset. The new helpers preserve it for
 exact-position restore, scroll, and highlight anchoring:
 
 ```rust
@@ -155,7 +155,7 @@ use ebook_rs::{Book, CfiDomTarget};
 let book = Book::from_file("sample.epub")?;
 
 // Section + in-section character offset (measured against section.plain_text)
-let (section, offset) = book.get_section_and_offset_by_cfi("epubcfi(/6/4!/4/2/1:12)")?;
+let (section, offset) = book.section_and_offset_by_cfi("epubcfi(/6/4!/4/2/1:12)")?;
 
 // Full resolution: section, offset, and a CSS selector for the DOM node
 let (section, offset, dom) = book.resolve_cfi("epubcfi(/6/4!/4/2/1:12)", &section.processed_html)?;
@@ -171,10 +171,10 @@ use ebook_rs::Book;
 let book = Book::from_file("sample.epub")?;
 
 // Retrieve a spine section by relative href (strips optional `#fragment`)
-let section = book.get_section_by_href("chapter1.xhtml#intro")?;
+let section = book.section_by_href("chapter1.xhtml#intro")?;
 
 // Retrieve raw resource bytes and MIME type (strips optional `"resource/"` prefix)
-let (img_bytes, mime) = book.get_resource_bytes("images/cover.jpg")?;
+let (img_bytes, mime) = book.resource_bytes("images/cover.jpg")?;
 
 // Retrieve cover image bytes and MIME type (falls back to manifest `cover_id` / XHTML cover)
 if let Some((cover_bytes, cover_mime)) = book.cover_image() {
@@ -194,12 +194,12 @@ for landmark in book.landmarks() {
 
 ```rust
 // Raw section (without rendering/resource inlining) or on-demand lazy load
-let raw = book.get_section_raw(0);
+let raw = book.section_raw(0);
 let lazy = book.load_section_lazy(0)?;
 
 // Hydrate lazy sections in-place or obtain hydrated clones without mutating `book`
 book.hydrate_all_sections();
-let hydrated_sections = book.get_all_sections_hydrated();
+let hydrated_sections = book.all_sections_hydrated();
 
 // Manually clear render_cache and inspect the font deobfuscator
 book.invalidate_render_cache();
@@ -235,7 +235,7 @@ Renderers without data-URI / `<link>` support can fetch the book's CSS directly,
 ```rust
 use ebook_rs::inline_stylesheet_rules;
 
-let css: String = book.get_merged_stylesheet(); // all <link rel="stylesheet"> CSS, url() inlined
+let css: String = book.merged_stylesheet(); // all <link rel="stylesheet"> CSS, url() inlined
 
 // Inline <style>...</style> rules onto matching elements (tag, .class, tag.class, #id),
 // preserving existing inline `style="..."` precedence
@@ -253,7 +253,7 @@ let book = Book::from_bytes_with_title_and_passphrase(&bytes, "title", Some("use
 // or, for an already-opened archive (eager or lazy):
 let book = Book::from_archive_with_passphrase(archive, Some("user_passphrase"))?;
 let book = Book::from_archive_lazy_with_passphrase(archive, "title", Some("user_passphrase"))?;
-// Passphrase is validated up front against `key_check` & expiry; `get_resource_bytes`,
+// Passphrase is validated up front against `key_check` & expiry; `resource_bytes`,
 // `load_section_lazy`, and section hydration transparently decrypt LCP + DEFLATE streams.
 ```
 
@@ -550,7 +550,7 @@ let literal_results = book.search("quantum");
 // 1b. Bounded Literal Search (enforces cap during scanning; None => 500, clamped at 5000)
 let limited_results = book.search_limited("quantum", Some(25));
 // 1c. Configurable case-sensitivity + limit:
-let exact_results = book.search_with_options("Quantum", true, Some(25));
+let exact_results = book.search_with_options("Quantum", ebook_rs::CaseSensitivity::Sensitive, Some(25));
 // Also available directly on slices of sections:
 let engine_results = ebook_rs::SearchEngine::search_limited(book.sections(), "quantum", false, Some(25));
 
@@ -680,7 +680,7 @@ use ebook_rs::Book;
 let book = Book::from_file("comic.cbz")?;
 
 // Generate side-by-side synthetic spread for page 0 and page 1
-let spread = book.get_synthetic_spread(0, Some(1))?;
+let spread = book.synthetic_spread(0, Some(1))?;
 
 println!("Left: {}, Right: {:?}", spread.left_index, spread.right_index);
 println!("Page dimensions: {:.0}x{:.0}", spread.width, spread.height);
@@ -713,7 +713,7 @@ for node in flat_toc {
 
 ---
 
-## 16. SpeechSynthesis TTS Word Synchronizer (`TtsWordToken`, `get_tts_tokens`)
+## 16. SpeechSynthesis TTS Word Synchronizer (`TtsWordToken`, `tts_tokens`)
 
 Tokenize text into word tokens with character offsets and generate HTML annotated with `<span id="tts-w-{index}">` for live Web Speech API SpeechSynthesis word-by-word visual highlighting:
 
@@ -723,13 +723,13 @@ use ebook_rs::Book;
 let book = Book::from_file("sample.epub")?;
 
 // 1. Get tokenized word tokens with exact character range offsets
-let tokens = book.get_tts_tokens(0)?;
+let tokens = book.tts_tokens(0)?;
 for t in tokens {
     println!("Word #{}: '{}' (range {}-{})", t.index, t.word, t.char_start, t.char_end);
 }
 
 // 2. Get section HTML with <span id="tts-w-{index}"> annotations
-let tts_html = book.get_tts_section_html(0)?;
+let tts_html = book.tts_section_html(0)?;
 
 // Or call directly on a `Section`:
 let sec_tokens = section.tokenize_tts_words();
@@ -1174,7 +1174,7 @@ let opts = ConversionOptions::new()
     .with_pdf_page_size(595.0, 842.0) // A4
     .with_pdf_margin(48.0)
     .with_pdf_font_size(11.0)
-    .with_optimize_epub(true);
+    .with_optimize_epub();
 let custom_pdf = book.export_format_bytes_with_options("pdf", &opts)?;
 let custom_epub = book.export_format_bytes_with_options("epub", &opts)?;
 
@@ -1222,7 +1222,7 @@ The built-in Model Context Protocol server (`src/mcp.rs`, protocol `2024-11-05`,
   - `get_metadata`, `get_toc`, `read_section`, `search_book` (supports `case_sensitive`), `search_book_regex`, `chunk_book_for_rag` (with optional Okapi `query_rank` BM25 scoring), `validate_epub`, `list_ebooks`, `get_footnotes`, `get_analytics`, `get_reading_progress`, `get_citations`, `extract_code_blocks`, `optimize_epub`, `get_webpub_manifest`, `get_xray`.
   - `convert_ebook`: Converts any supported input eBook or OEB directory to `.epub`, `.kepub`, `.kepub.epub`, `.kfx`, `.mobi`, `.azw3`, `.pdb`, `.pdf`, `.fb2`, `.html`, `.htmlz`, `.txt`, `.txtz`, `.md`, `.oeb`, `.zip`, `.tcr`, `.docx`, `.odt`, `.rtf`, `.pptx`, `.pmlz`, `.rb`, `.typ`, `.typst`, `.adoc`, `.org`, `.rst`, `.tex`, or RAG `.json` (with optional `title`, `author`, `extra_css`, `optimize_epub`, `pdf_font_size`, and `pdf_margin` `ConversionOptions` overrides).
   - `export_ebook_text`: Renders any supported eBook directly to inline UTF-8 `md`, `txt`, `html`, `fb2`, `typst`, `adoc`, `org`, `rst`, or `tex` without writing a file (supports optional `max_chars`, default `100_000`).
-- **Custom Tool Extensibility (`McpToolRegistry`)**: Register custom tools via `McpToolRegistry::register(name, description, input_schema, handler)` and pass `Arc<McpToolRegistry>` to `run_mcp_server_with_registry`, `process_mcp_request_with_registry`, or `ReaderServer::with_mcp_registry`. Custom tools appear in `tools/list` and override built-in tools on name collision.
+- **Custom Tool Extensibility (`McpToolRegistry`)**: Register custom tools via `McpToolRegistry::register(name, description, input_schema, handler)` and pass `Arc<McpToolRegistry>` to `run_mcp_server_with_registry` / `process_mcp_request_with_registry`, or pass `McpToolRegistry` by value to `ReaderServer::with_mcp_registry`. Custom tools appear in `tools/list` and override built-in tools on name collision.
 - **Resources**: `ebook://info` (reports `version`, `supported_input_formats`, `supported_output_formats`, and `features`), `ebook://{path}/metadata`, `ebook://{path}/toc`.
 - **Prompts**: `summarize_book`, `extract_entities`, `generate_study_guide`.
 
@@ -1390,7 +1390,7 @@ let book = Book::from_file("sample.epub")?;
 ReaderServer::new(book, 8080)
     .try_with_auth_token("secret-token")?
     .with_sandbox_root("./books")
-    .with_mcp_registry(std::sync::Arc::new(ebook_rs::McpToolRegistry::new()))
+    .with_mcp_registry(ebook_rs::McpToolRegistry::new())
     .listen()?;
 ```
 
