@@ -310,8 +310,8 @@ if (!customElements.get('ebook-reader')) {
 #[cfg(feature = "wasm")]
 #[wasm_bindgen]
 pub fn compare_cfi(a: &str, b: &str) -> Result<i32, JsValue> {
-    let ca = Cfi::parse(a).map_err(|e| JsValue::from_str(&e))?;
-    let cb = Cfi::parse(b).map_err(|e| JsValue::from_str(&e))?;
+    let ca = Cfi::parse(a).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let cb = Cfi::parse(b).map_err(|e| JsValue::from_str(&e.to_string()))?;
     Ok(match ca.compare(&cb) {
         std::cmp::Ordering::Less => -1,
         std::cmp::Ordering::Equal => 0,
@@ -323,8 +323,8 @@ pub fn compare_cfi(a: &str, b: &str) -> Result<i32, JsValue> {
 #[cfg(feature = "wasm")]
 #[wasm_bindgen]
 pub fn cfi_contains(container: &str, target: &str) -> Result<bool, JsValue> {
-    let c = Cfi::parse(container).map_err(|e| JsValue::from_str(&e))?;
-    let t = Cfi::parse(target).map_err(|e| JsValue::from_str(&e))?;
+    let c = Cfi::parse(container).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let t = Cfi::parse(target).map_err(|e| JsValue::from_str(&e.to_string()))?;
     Ok(c.contains(&t))
 }
 
@@ -332,7 +332,7 @@ pub fn cfi_contains(container: &str, target: &str) -> Result<bool, JsValue> {
 #[cfg(feature = "wasm")]
 #[wasm_bindgen]
 pub fn cfi_overlaps(a: &str, b: &str) -> Result<bool, JsValue> {
-    let ca = Cfi::parse(a).map_err(|e| JsValue::from_str(&e))?;
-    let cb = Cfi::parse(b).map_err(|e| JsValue::from_str(&e))?;
+    let ca = Cfi::parse(a).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let cb = Cfi::parse(b).map_err(|e| JsValue::from_str(&e.to_string()))?;
     Ok(ca.overlaps(&cb))
 }

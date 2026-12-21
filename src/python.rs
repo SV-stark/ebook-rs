@@ -152,7 +152,7 @@ impl PyBook {
             .iter()
             .position(|s| s.href == href || s.full_path == href)
             .ok_or_else(|| PyKeyError::new_err(format!("Section href not found: {}", href)))?;
-        self.section(py, index)
+        self.get_section(py, index)
     }
 
     /// Generate AI / RAG document chunks with CFI citation anchors as JSON.
