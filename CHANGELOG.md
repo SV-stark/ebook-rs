@@ -5,6 +5,16 @@ All notable changes to `ebook-rs` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.1] - 2026-12-21
+
+### Fixed
+
+- **Python & WASM Feature Builds (`src/python.rs`, `src/wasm.rs`)**:
+  - Restored `PyBook::get_section` internal call in `PyBook::get_section_by_href` (`src/python.rs`).
+  - Converted `Cfi::parse` `EbookError` values with `.to_string()` when constructing `JsValue::from_str(...)` in `compare_cfi`, `cfi_contains`, and `cfi_overlaps` (`src/wasm.rs`).
+- **Fuzzing Manifest (`fuzz/Cargo.toml`)**:
+  - Added `[package.metadata]` with `cargo-fuzz = true` so `cargo-fuzz` accepts `fuzz/Cargo.toml`.
+
 ## [0.23.0] - 2026-12-21
 
 ### Changed
