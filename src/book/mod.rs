@@ -25,6 +25,35 @@ use std::sync::Arc;
 
 pub type BeforeDisplayHook = Arc<dyn Fn(&mut String, &str) + Send + Sync>;
 
+/// 64-byte cache-line aligned wrapper to prevent false sharing between adjacent
+/// mutex-guarded hot fields on multi-core CPUs.
+#[repr(align(64))]
+#[derive(Default)]
+pub(crate) struct CacheAligned<T>(pub(crate) T);
+
+impl<T> CacheAligned<T> {
+    #[inline]
+    pub(crate) const fn new(value: T) -> Self {
+        Self(value)
+    }
+}
+
+impl<T> std::ops::Deref for CacheAligned<T> {
+    type Target = T;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<T> std::ops::DerefMut for CacheAligned<T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
 /// Main Book Core API engine.
 pub struct Book {
     pub(crate) archive: EpubArchive,
@@ -44,8 +73,8 @@ pub struct Book {
     pub(crate) lcp_encryption: crate::lcp::LcpEncryptionMap,
     pub(crate) before_display_hooks: Vec<BeforeDisplayHook>,
     pub(crate) media_overlays: AHashMap<String, crate::media_overlay::MediaOverlayPackage>,
-    pub(crate) render_cache: parking_lot::Mutex<RenderCache>,
-    pub(crate) hydrated_cache: parking_lot::Mutex<HydratedSectionCache>,
+    pub(crate) render_cache: CacheAligned<parking_lot::Mutex<RenderCache>>,
+    pub(crate) hydrated_cache: CacheAligned<parking_lot::Mutex<HydratedSectionCache>>,
 }
 
 impl Clone for Book {
@@ -66,8 +95,12 @@ impl Clone for Book {
             lcp_encryption: self.lcp_encryption.clone(),
             before_display_hooks: self.before_display_hooks.clone(),
             media_overlays: self.media_overlays.clone(),
-            render_cache: parking_lot::Mutex::new(self.render_cache.lock().clone()),
-            hydrated_cache: parking_lot::Mutex::new(self.hydrated_cache.lock().clone()),
+            render_cache: CacheAligned::new(parking_lot::Mutex::new(
+                self.render_cache.lock().clone(),
+            )),
+            hydrated_cache: CacheAligned::new(parking_lot::Mutex::new(
+                self.hydrated_cache.lock().clone(),
+            )),
         }
     }
 }
@@ -561,8 +594,10 @@ impl Book {
             lcp_encryption,
             before_display_hooks: Vec::new(),
             media_overlays,
-            render_cache: parking_lot::Mutex::new(RenderCache::default()),
-            hydrated_cache: parking_lot::Mutex::new(HydratedSectionCache::default()),
+            render_cache: CacheAligned::new(parking_lot::Mutex::new(RenderCache::default())),
+            hydrated_cache: CacheAligned::new(parking_lot::Mutex::new(
+                HydratedSectionCache::default(),
+            )),
         })
     }
 
@@ -946,8 +981,10 @@ impl Book {
             lcp_encryption,
             before_display_hooks: Vec::new(),
             media_overlays: cache.media_overlays,
-            render_cache: parking_lot::Mutex::new(RenderCache::default()),
-            hydrated_cache: parking_lot::Mutex::new(HydratedSectionCache::default()),
+            render_cache: CacheAligned::new(parking_lot::Mutex::new(RenderCache::default())),
+            hydrated_cache: CacheAligned::new(parking_lot::Mutex::new(
+                HydratedSectionCache::default(),
+            )),
         })
     }
 

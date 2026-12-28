@@ -115,34 +115,34 @@
 
 See [`docs/BENCHMARKS_AND_COMPLIANCE.md`](docs/BENCHMARKS_AND_COMPLIANCE.md) for the competitive matrix against `foliate-js`, `epub.js`, `Readium`, and `Calibre`.
 
-### Latest Re-Run: `ebook-rs v0.23.1` vs Calibre 9.21 (CLI Wall-Clock)
+### Latest Re-Run: `ebook-rs v0.24.0` vs Calibre 9.21 (CLI Wall-Clock)
 
-Measured on `samples/` with release `ebook-rs.exe` vs `calibre 9.21` (`ebook-meta.exe` / `ebook-convert.exe`):
+Measured on `samples/` (3-run median) with release `ebook_rs.exe` (`v0.24.0`, `6.07 MB`, `overflow-checks = true`, `lto = "fat"`) vs prior `calibre 9.21` reference column (`ebook-meta.exe` / `ebook-convert.exe`):
 
 | Format / File | `parse --json` (`ebook-rs`) | `ebook-meta` (Calibre 9.21) | Speedup |
 |---|---:|---:|---:|
-| EPUB 2 (`934 KB`) | 576.9 ms\* | 991.0 ms | **1.7×** |
-| EPUB 3 (`933 KB`) | 160.5 ms | 1,114.5 ms | **6.9×** |
-| AZW3 (`1,007 KB`) | 179.8 ms | 1,107.8 ms | **6.2×** |
-| DOCX (`924 KB`) | 145.4 ms | 1,136.0 ms | **7.8×** |
-| FB2 (`1,333 KB`) | 37.3 ms | 1,143.0 ms | **30.7×** |
-| MOBI (`4,451 KB`) | 177.5 ms | 1,029.4 ms | **5.8×** |
-| LIT (`947 KB`) | 184.1 ms | 1,081.7 ms | **5.9×** |
-| KFX (`1,107 KB`) | 164.9 ms | 2,744.9 ms | **16.6×** |
-| RTF (`8,441 KB`) | 738.2 ms | 1,152.7 ms | **1.6×** |
-| TXT (`140 KB`) | 282.6 ms | 990.4 ms | **3.5×** |
-| CBZ (`20,949 KB`) | 312.0 ms | 1,132.0 ms | **3.6×** |
+| EPUB 2 (`934 KB`) | 139.7 ms | 991.0 ms | **7.1×** |
+| EPUB 3 (`933 KB`) | 144.9 ms | 1,114.5 ms | **7.7×** |
+| AZW3 (`1,007 KB`) | 153.4 ms | 1,107.8 ms | **7.2×** |
+| DOCX (`924 KB`) | 149.3 ms | 1,136.0 ms | **7.6×** |
+| FB2 (`1,333 KB`) | 166.5 ms\* | 1,143.0 ms | **6.9×** |
+| MOBI (`4,451 KB`) | 164.2 ms | 1,029.4 ms | **6.3×** |
+| LIT (`947 KB`) | 149.8 ms | 1,081.7 ms | **7.2×** |
+| KFX (`1,107 KB`) | 164.8 ms | 2,744.9 ms | **16.7×** |
+| RTF (`8,441 KB`) | 539.0 ms | 1,152.7 ms | **2.1×** |
+| TXT (`140 KB`) | 166.3 ms | 990.4 ms | **6.0×** |
+| CBZ (`20,949 KB`) | 191.3 ms | 1,132.0 ms | **5.9×** |
 
-\* First invocation includes cold process/cache warmup on Windows; all runs exited `0`.
+\* PowerShell CLI process-spawn floor on Windows puts small-file invocations around ~140–167 ms; all runs exited `0`.
 
 | Conversion (to EPUB) | `ebook-rs convert` | `ebook-convert` (Calibre 9.21) | Speedup |
 |---|---:|---:|---:|
-| MOBI (`4,451 KB`) | 380.4 ms | 3,541.9 ms | **9.3×** |
-| AZW3 (`1,007 KB`) | 212.5 ms | 2,913.5 ms | **13.7×** |
-| FB2 (`1,333 KB`) | 258.0 ms | 2,594.3 ms | **10.1×** |
-| DOCX (`924 KB`) | 235.2 ms | 2,608.2 ms | **11.1×** |
-| LIT (`947 KB`) | 192.1 ms | 2,955.2 ms | **15.4×** |
-| TXT (`140 KB`) | 189.9 ms | 2,912.6 ms | **15.3×** |
+| MOBI (`4,451 KB`) | 324.8 ms | 3,541.9 ms | **10.9×** |
+| AZW3 (`1,007 KB`) | 194.5 ms | 2,913.5 ms | **15.0×** |
+| FB2 (`1,333 KB`) | 203.3 ms | 2,594.3 ms | **12.8×** |
+| DOCX (`924 KB`) | 177.1 ms | 2,608.2 ms | **14.7×** |
+| LIT (`947 KB`) | 165.3 ms | 2,955.2 ms | **17.9×** |
+| TXT (`140 KB`) | 150.1 ms | 2,912.6 ms | **19.4×** |
 
 ---
 
@@ -240,7 +240,7 @@ Add `ebook-rs` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-ebook-rs = "0.23.1"
+ebook-rs = "0.24.0"
 ```
 
 Or install via `cargo`:

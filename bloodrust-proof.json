@@ -1,0 +1,94 @@
+{
+  "schema": "bloodrust-proof/v1",
+  "tool": "cargo-bloodrust",
+  "version": "0.4.0",
+  "timestamp_unix": 1798467839,
+  "os": "windows",
+  "arch": "x86_64",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "git_commit": "0952d34c5854c426f63ed0a3431800ccb5a68767",
+  "config": "bloodrust.toml",
+  "root": ".",
+  "runs": 3,
+  "budgets": {
+    "max_compile_secs": 180.0,
+    "max_binary_bytes": null,
+    "max_wasm_bytes": null,
+    "max_median_ms": 5000.0,
+    "max_target_mb": null,
+    "max_cold_release_secs": null,
+    "max_dev_rebuild_secs": 10.0,
+    "max_release_rebuild_secs": null,
+    "require_oracle_pass": true,
+    "require_safety_comments": true
+  },
+  "build": {
+    "command": "cargo check --locked --lib --features ffi",
+    "exit_code": 0,
+    "passed": true,
+    "secs": 9.449
+  },
+  "artifacts": {
+    "binary": null,
+    "wasm": null
+  },
+  "bench": {
+    "command": "cargo test --locked --lib --features ffi",
+    "runs": 3,
+    "samples_ms": [
+      2251.246,
+      5078.560,
+      2250.417
+    ],
+    "min_ms": 2250.417,
+    "median_ms": 2251.246,
+    "p95_ms": 5078.560,
+    "failed_runs": 0
+  },
+  "oracle": {
+    "command": "cargo test --locked --lib --features ffi",
+    "exit_code": 0,
+    "passed": true,
+    "secs": 2.279
+  },
+  "vs_blood": null,
+  "ci_cost": null,
+  "checks": [
+    {
+      "name": "build command",
+      "status": "pass",
+      "actual": 0,
+      "budget": 0,
+      "message": ""
+    },
+    {
+      "name": "max_compile_secs",
+      "status": "pass",
+      "actual": 9.449,
+      "budget": 180.0,
+      "message": ""
+    },
+    {
+      "name": "bench command",
+      "status": "pass",
+      "actual": 0,
+      "budget": 0,
+      "message": ""
+    },
+    {
+      "name": "max_median_ms",
+      "status": "pass",
+      "actual": 2251.246,
+      "budget": 5000.0,
+      "message": ""
+    },
+    {
+      "name": "oracle parity",
+      "status": "pass",
+      "actual": 0,
+      "budget": 0,
+      "message": ""
+    }
+  ],
+  "passed": true
+}

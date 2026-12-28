@@ -1,6 +1,6 @@
 [package]
 name = "ebook-rs"
-version = "0.23.1"
+version = "0.24.0"
 edition = "2024"
 rust-version = "1.92"
 authors = ["SV-Stark"]
@@ -99,6 +99,12 @@ cbc = { version = "0.2", features = ["alloc"] }
 sha1_smol = "1.0"
 
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
 [profile.release]
 opt-level = 3
 lto = "fat"
@@ -107,6 +113,25 @@ strip = true
 rpath = false
 overflow-checks = true
 
+# Opt-in extreme-performance profile for local/PGO benchmarking (bloodrust).
+# Keeps [profile.release] overflow-checks = true for shipped safety.
+[profile.bloodrust]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true
+overflow-checks = false
+
+# Size-optimized WASM release profile (bloodrust).
+[profile.bloodrust-wasm]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true
+
 # The profile that 'dist' will build with
 [profile.dist]
 inherits = "release"
@@ -114,10 +139,10 @@ lto = "fat"
 codegen-units = 1
 
 [lints.rust]
-unsafe_op_in_unsafe_fn = "warn"
+unsafe_op_in_unsafe_fn = "forbid"
 
 [lints.clippy]
-undocumented_unsafe_blocks = "warn"
+undocumented_unsafe_blocks = "deny"
 needless_pass_by_value = "warn"
 fallible_impl_from = "warn"
 

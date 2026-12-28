@@ -1,0 +1,68 @@
+{
+  "schema": "bloodrust-proof/v1",
+  "tool": "cargo-bloodrust",
+  "version": "0.4.0",
+  "timestamp_unix": 1798468909,
+  "os": "windows",
+  "arch": "x86_64",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "git_commit": "0952d34c5854c426f63ed0a3431800ccb5a68767",
+  "config": "bloodrust-br.toml",
+  "root": ".",
+  "runs": 3,
+  "budgets": {
+    "max_compile_secs": null,
+    "max_binary_bytes": null,
+    "max_wasm_bytes": null,
+    "max_median_ms": null,
+    "max_target_mb": null,
+    "max_cold_release_secs": null,
+    "max_dev_rebuild_secs": null,
+    "max_release_rebuild_secs": null,
+    "require_oracle_pass": true,
+    "require_safety_comments": true
+  },
+  "build": null,
+  "artifacts": {
+    "binary": null,
+    "wasm": null
+  },
+  "bench": {
+    "command": "E:/.cargo/targets/ebook-rs-4115b5a6/bloodrust/.out/corpus_stress-c3024a1f8f579f1a/corpus_stress.exe samples",
+    "runs": 3,
+    "samples_ms": [
+      2024.963,
+      2022.257,
+      1972.441
+    ],
+    "min_ms": 1972.441,
+    "median_ms": 2022.257,
+    "p95_ms": 2024.963,
+    "failed_runs": 0
+  },
+  "oracle": {
+    "command": "cargo test --locked --lib --features ffi",
+    "exit_code": 0,
+    "passed": true,
+    "secs": 11.032
+  },
+  "vs_blood": null,
+  "ci_cost": null,
+  "checks": [
+    {
+      "name": "bench command",
+      "status": "pass",
+      "actual": 0,
+      "budget": 0,
+      "message": ""
+    },
+    {
+      "name": "oracle parity",
+      "status": "pass",
+      "actual": 0,
+      "budget": 0,
+      "message": ""
+    }
+  ],
+  "passed": true
+}

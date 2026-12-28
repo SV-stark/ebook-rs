@@ -26,6 +26,7 @@ use base64::Engine as _;
 use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
+use std::fmt::Write as _;
 use std::io::{Cursor, Read as _, Write as _};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
@@ -86,18 +87,20 @@ pub fn export_docx_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
                 .map(str::trim)
                 .filter(|p| !p.is_empty())
             {
-                body_xml.push_str(&format!(
-                    "<w:p><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>\n",
+                let _ = writeln!(
+                    body_xml,
+                    "<w:p><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>",
                     xml_escape(para)
-                ));
+                );
             }
         }
     }
     if body_xml.trim().is_empty() {
-        body_xml.push_str(&format!(
-            "<w:p><w:r><w:t>{}</w:t></w:r></w:p>\n",
+        let _ = writeln!(
+            body_xml,
+            "<w:p><w:r><w:t>{}</w:t></w:r></w:p>",
             xml_escape(title)
-        ));
+        );
     }
 
     let document_xml = format!(
@@ -116,9 +119,10 @@ xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\n\
   <Relationship Id=\"rIdStyles\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>\n",
     );
     for (rid, mname, _) in &media_files {
-        rels_xml.push_str(&format!(
-            "  <Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{mname}\"/>\n"
-        ));
+        let _ = writeln!(
+            rels_xml,
+            "  <Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{mname}\"/>"
+        );
     }
     rels_xml.push_str("</Relationships>\n");
 
@@ -536,12 +540,12 @@ pub fn export_odt_bytes(book: &Book) -> Result<Vec<u8>, EbookError> {
                 .map(str::trim)
                 .filter(|p| !p.is_empty())
             {
-                body_xml.push_str(&format!("<text:p>{}</text:p>\n", xml_escape(para)));
+                let _ = writeln!(body_xml, "<text:p>{}</text:p>", xml_escape(para));
             }
         }
     }
     if body_xml.trim().is_empty() {
-        body_xml.push_str(&format!("<text:p>{}</text:p>\n", xml_escape(title)));
+        let _ = writeln!(body_xml, "<text:p>{}</text:p>", xml_escape(title));
     }
 
     let content_xml = format!(
@@ -902,7 +906,7 @@ fn rtf_escape(s: &str) -> String {
                 // UTF-16 code units as signed 16-bit \uN?
                 let mut buf = [0u16; 2];
                 for u in c.encode_utf16(&mut buf) {
-                    out.push_str(&format!("\\u{}?", *u as i16));
+                    let _ = write!(out, "\\u{}?", *u as i16);
                 }
             }
         }
@@ -937,7 +941,7 @@ fn dom_to_rtf(nodes: &[DomNode], book: &Book, sec_dir: &str, out: &mut String) {
                 let mut inner = String::new();
                 render_rtf_inline(children, book, sec_dir, &mut inner);
                 if !inner.trim().is_empty() {
-                    out.push_str(&format!("\\pard\\sa180{{\\b\\fs{fs} {inner}}}\\par\n"));
+                    let _ = writeln!(out, "\\pard\\sa180{{\\b\\fs{fs} {inner}}}\\par");
                 }
             }
             "p" | "li" | "dt" | "dd" | "blockquote" | "figcaption" => {
@@ -947,7 +951,7 @@ fn dom_to_rtf(nodes: &[DomNode], book: &Book, sec_dir: &str, out: &mut String) {
                 }
                 render_rtf_inline(children, book, sec_dir, &mut inner);
                 if !inner.trim().is_empty() {
-                    out.push_str(&format!("\\pard\\sa120 {inner}\\par\n"));
+                    let _ = writeln!(out, "\\pard\\sa120 {inner}\\par");
                 }
             }
             "img" | "image" => {
@@ -958,7 +962,7 @@ fn dom_to_rtf(nodes: &[DomNode], book: &Book, sec_dir: &str, out: &mut String) {
                     .map(|s| s.as_str())
                     .unwrap_or("");
                 if let Some(pict) = make_rtf_pict(book, sec_dir, src) {
-                    out.push_str(&format!("\\pard {pict}\\par\n"));
+                    let _ = writeln!(out, "\\pard {pict}\\par");
                 }
             }
             "table" => {
@@ -968,10 +972,10 @@ fn dom_to_rtf(nodes: &[DomNode], book: &Book, sec_dir: &str, out: &mut String) {
                     let cols = row.len().max(1);
                     out.push_str("\\trowd");
                     for c in 1..=cols {
-                        out.push_str(&format!("\\cellx{}", c * 2800));
+                        let _ = write!(out, "\\cellx{}", c * 2800);
                     }
                     for cell in row {
-                        out.push_str(&format!("\\intbl {}\\cell", rtf_escape(&cell)));
+                        let _ = write!(out, "\\intbl {}\\cell", rtf_escape(&cell));
                     }
                     out.push_str("\\row\n");
                 }

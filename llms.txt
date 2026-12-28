@@ -1,0 +1,42 @@
+# ebook-rs
+
+> Pure Rust multi-format eBook engine (EPUB 2/3, MOBI, AZW3, KFX, FB2, LIT, CBZ, PDF, ODT, DOCX, RTF, TXT, MD) with UniFFI, Readium CFI/LCP, TTS sync, CJK/RTL reflow, EPUB3 optimizer, AI RAG chunking, Python/WASM bindings, and MCP server.
+
+- Repo: https://github.com/SV-stark/ebook-rs
+- Edition: 2024, MSRV: 1.92, License: MIT
+
+## Build, Test, and Verify
+
+Always keep `--bins` separate from `--lib --tests` on Windows MSVC. The `ebook-rs` binary and `ebook_rs` library normalize to the same PDB name (`ebook_rs.pdb`), so combining them in one `cargo test --all-targets` invocation can fail intermittently.
+
+- Format check: `cargo fmt --all -- --check`
+- Lint (strict): `cargo clippy --all-targets --all-features -- -D warnings`
+- Tests (fast local / gate): `cargo test --locked --lib --features ffi`
+- Tests (full CI): `cargo test --lib --tests --all-features --no-fail-fast`
+- Binary build: `cargo build --all-features --bins`
+- Examples build: `cargo build --all-features --examples`
+- Corpus stress test: `cargo run --release --all-features --example corpus_stress -- samples`
+- Fuzzing (nightly): `cargo +nightly fuzz run fuzz_from_bytes -- -max_total_time=600`
+- WASM check: `cargo check --target wasm32-unknown-unknown --no-default-features --features wasm`
+
+## Profiles & Safety Lints
+
+- `dev`: `debug = "line-tables-only"`, `[profile.dev.package."*"] opt-level = 2`.
+- `release`: `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `strip = true`, `rpath = false`, `overflow-checks = true`.
+- `bloodrust`: opt-in benchmark/PGO profile inheriting `release` with `panic = "unwind"` (so `catch_unwind` in `src/ffi.rs` remains sound) and `overflow-checks = false`. Do not ship without parity verification.
+- `bloodrust-wasm`: size-optimized WASM profile (`opt-level = "z"`, `lto = "fat"`, `codegen-units = 1`, `panic = "unwind"`, `strip = true`).
+- Unsafe discipline: `[lints.rust] unsafe_op_in_unsafe_fn = "forbid"` and `[lints.clippy] undocumented_unsafe_blocks = "deny"`. All `unsafe` blocks and `unsafe extern "C" fn` items carry `// SAFETY:` comments.
+- Cache alignment: `Book.render_cache` and `Book.hydrated_cache` use a 64-byte aligned `CacheAligned<T>` wrapper (`#[repr(align(64))]`) to avoid false sharing.
+- Deliberate dependency choice: `regex` is retained over `regex-lite` because full-text book search (`src/search.rs`) supports user-supplied Unicode regexes and multi-script `(?i)` case folding.
+
+## Local Config
+
+`.cargo/config.toml` (untracked) configures `target-dir = "target"` and `lld-link.exe` on `x86_64-pc-windows-msvc`.
+
+## bloodrust Verification
+
+- `cargo bloodrust audit --strict --json`
+- `cargo bloodrust cache-audit --strict --json`
+- `cargo bloodrust query unsafe --json`
+- `cargo bloodrust gate --json`
+- `cargo bloodrust bench`

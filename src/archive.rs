@@ -295,13 +295,16 @@ impl EpubArchive {
                 let norm = normalize_path(&name);
                 lazy_index.insert(norm.clone(), i);
 
-                // Eagerly parse critical metadata files only
-                let lower = norm.to_lowercase();
-                if lower.ends_with(".xml")
-                    || lower.ends_with(".opf")
-                    || lower.ends_with(".ncx")
-                    || lower.contains("container.xml")
-                {
+                // Eagerly parse critical metadata files only (zero-alloc ASCII checks)
+                let bytes = norm.as_bytes();
+                let is_metadata = bytes.last_chunk::<4>().is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case(b".xml")
+                        || ext.eq_ignore_ascii_case(b".opf")
+                        || ext.eq_ignore_ascii_case(b".ncx")
+                }) || bytes
+                    .windows(13)
+                    .any(|w| w.eq_ignore_ascii_case(b"container.xml"));
+                if is_metadata {
                     let mut content = Vec::new();
                     if file
                         .by_ref()

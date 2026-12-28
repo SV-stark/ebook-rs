@@ -24,6 +24,7 @@ use crate::opf::{OpfPackage, parse_opf};
 use crate::section::{Section, extract_plain_text};
 use ahash::{AHashMap, AHashSet};
 use base64::Engine as _;
+use std::fmt::Write as _;
 use std::io::{Cursor, Read as _, Write as _};
 use std::path::Path;
 use zip::write::SimpleFileOptions;
@@ -1065,7 +1066,7 @@ fn dom_to_fb2<F>(
                         dom_to_plain_text(children, &mut txt);
                         let t = txt.trim();
                         if !t.is_empty() {
-                            out.push_str(&format!("<title><p>{}</p></title>\n", xml_escape(t)));
+                            let _ = writeln!(out, "<title><p>{}</p></title>", xml_escape(t));
                         }
                     }
                     "h3" | "h4" | "h5" | "h6" => {
@@ -1073,7 +1074,7 @@ fn dom_to_fb2<F>(
                         dom_to_plain_text(children, &mut txt);
                         let t = txt.trim();
                         if !t.is_empty() {
-                            out.push_str(&format!("<subtitle>{}</subtitle>\n", xml_escape(t)));
+                            let _ = writeln!(out, "<subtitle>{}</subtitle>", xml_escape(t));
                         }
                     }
                     "img" | "image" => {
@@ -1085,7 +1086,7 @@ fn dom_to_fb2<F>(
                             .unwrap_or("");
                         if let Some((key, data)) = resolve_book_image(book, sec_dir, src) {
                             let id = register_image(&key, data, binaries, bin_by_path);
-                            out.push_str(&format!("<image l:href=\"#{}\"/>\n", xml_escape(&id)));
+                            let _ = writeln!(out, "<image l:href=\"#{}\"/>", xml_escape(&id));
                         }
                     }
                     "p" | "li" | "dt" | "dd" | "figcaption" => {
@@ -1108,10 +1109,7 @@ fn dom_to_fb2<F>(
                             out.push_str("</p>\n");
                         }
                         for img_id in block_imgs {
-                            out.push_str(&format!(
-                                "<image l:href=\"#{}\"/>\n",
-                                xml_escape(&img_id)
-                            ));
+                            let _ = writeln!(out, "<image l:href=\"#{}\"/>", xml_escape(&img_id));
                         }
                     }
                     "blockquote" => {
@@ -1139,7 +1137,7 @@ fn dom_to_fb2<F>(
                             for row in rows {
                                 out.push_str("  <tr>");
                                 for cell in row {
-                                    out.push_str(&format!("<td>{}</td>", xml_escape(&cell)));
+                                    let _ = write!(out, "<td>{}</td>", xml_escape(&cell));
                                 }
                                 out.push_str("</tr>\n");
                             }

@@ -1,0 +1,42 @@
+name: bloodrust Gate
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bloodrust:
+    name: bloodrust Gate & Score
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-bloodrust
+        run: cargo install --git https://github.com/cargopete/bloodrust cargo-bloodrust --locked
+
+      - name: Run bloodrust cache-audit
+        run: cargo bloodrust cache-audit --strict --json
+
+      - name: Run bloodrust gate
+        run: cargo bloodrust gate --json
+
+      - name: Record bloodrust score
+        run: cargo bloodrust score --json

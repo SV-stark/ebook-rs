@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" role="img">
+<rect width="640" height="360" fill="#0A0A0D"/>
+<g transform="translate(48,48)">
+  <circle cx="32" cy="32" r="28" fill="none" stroke="#DC143C" stroke-width="3"/>
+  <circle cx="32" cy="32" r="10" fill="#DC143C"/>
+  <path d="M32 4 L32 14 M32 50 L32 60 M4 32 L14 32 M50 32 L60 32 M12 12 L19 19 M45 45 L52 52 M52 12 L45 19 M19 45 L12 52" stroke="#DC143C" stroke-width="3" stroke-linecap="square"/>
+  <text x="80" y="28" fill="#E8E8EC" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700">bloodrust</text>
+  <text x="80" y="52" fill="#888890" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">speedup receipt</text>
+</g>
+<text x="48" y="140" fill="#888890" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14">before</text>
+<text x="120" y="140" fill="#E8E8EC" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">1832.672 ms</text>
+<text x="48" y="190" fill="#888890" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14">after</text>
+<text x="120" y="190" fill="#E8E8EC" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">2022.257 ms</text>
+<text x="48" y="260" fill="#DC143C" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="48" font-weight="700">0.91x</text>
+<text x="48" y="292" fill="#888890" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">parity PASS  |  windows-x86_64</text>
+<text x="48" y="320" fill="#888890" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">E:/.cargo/targets/ebook-rs-4115b5a6/bloodrust/.out/corpus_stress-c3024a1f8f579f1a/corpus_stress.exe samples</text>
+</svg>

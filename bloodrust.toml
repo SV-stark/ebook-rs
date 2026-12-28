@@ -1,0 +1,34 @@
+# bloodrust.toml: budgets and proof commands for bench, gate and agents.
+# See https://bloodrust.dev/llms.txt for schema and criteria.
+version = 1
+
+[budgets]
+max_compile_secs = 180
+max_median_ms = 5000
+max_dev_rebuild_secs = 10.0
+require_oracle_pass = true
+require_safety_comments = true
+
+[build]
+# Check the lib + ffi profile without hitting the MSVC ebook_rs.pdb bin/lib collision.
+command = "cargo check --locked --lib --features ffi"
+
+[bench]
+# Deterministic lib + C FFI test suite benchmark (warm incremental).
+command = "cargo test --locked --lib --features ffi"
+runs = 3
+
+[oracle]
+# Keep --bins separate from --lib --tests on MSVC to avoid ebook_rs.pdb filename collision.
+# Uses default features + ffi so local gate runs in seconds; CI also runs --all-features.
+command = "cargo test --locked --lib --features ffi"
+
+[gate]
+miri = true
+
+[pgo]
+profile = "bloodrust"
+
+[ci_cost]
+enabled = false
+source_file = "src/lib.rs"

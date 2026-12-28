@@ -1,0 +1,18 @@
+{
+  "schema": "bloodrust-card/v1",
+  "speedup": 0.906,
+  "before": {
+    "wall_ms": 1832.672,
+    "label": "E:/.cargo/targets/ebook-rs-4115b5a6/release/.out/corpus_stress-616b006d33691110/corpus_stress.exe samples",
+    "schema": "bloodrust-proof/v1"
+  },
+  "after": {
+    "wall_ms": 2022.257,
+    "label": "E:/.cargo/targets/ebook-rs-4115b5a6/bloodrust/.out/corpus_stress-c3024a1f8f579f1a/corpus_stress.exe samples",
+    "parity": true,
+    "hardware": "windows-x86_64",
+    "reproduce": "E:/.cargo/targets/ebook-rs-4115b5a6/bloodrust/.out/corpus_stress-c3024a1f8f579f1a/corpus_stress.exe samples",
+    "schema": "bloodrust-proof/v1"
+  },
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+}

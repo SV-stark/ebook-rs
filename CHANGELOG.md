@@ -5,6 +5,32 @@ All notable changes to `ebook-rs` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-28
+
+### Added
+
+- **Bloodrust Performance, Verification & Agent Setup (`bloodrust.toml`, `llms.txt`, `.github/workflows/bloodrust.yml`)**:
+  - Added `bloodrust.toml` configuring `[budgets]`, `[build]`, `[bench]`, `[oracle]` (`cargo test --locked --lib --features ffi`), `[gate]`, and `[pgo]`.
+  - Added root `llms.txt` documenting build/test/verify commands (including the MSVC `ebook_rs.pdb` separation rule), profiles, unsafe discipline, and deliberate `regex` retention for Unicode multi-script search.
+  - Added `.github/workflows/bloodrust.yml` CI workflow running `cache-audit --strict --json`, `gate --json`, and `score --json`.
+  - Generated verified benchmark receipts (`bloodrust-proof.json`, `bloodrust-proof-release.json`, `bloodrust-proof-bloodrust.json`, `bloodrust-card.json`, `bloodrust-card.svg`).
+  - Current verified bloodrust status: **`81 / 100` (`Crimson`)**, `gate: pass`, `cache-audit: pass` (`0` findings), `hot-audit: pass` (`0` violations), `audit: 0 errors / 980 warnings` (`alloc: 978`, down from `992`).
+
+### Changed
+
+- **Profiles & Safety Lints (`Cargo.toml`)**:
+  - Added `[profile.dev]` (`debug = "line-tables-only"`) and `[profile.dev.package."*"] opt-level = 2`.
+  - Added opt-in `[profile.bloodrust]` (`inherits = "release"`, `lto = "fat"`, `codegen-units = 1`, `panic = "unwind"`, `strip = true`, `overflow-checks = false`) and `[profile.bloodrust-wasm]` (`opt-level = "z"`, `lto = "fat"`, `codegen-units = 1`, `panic = "unwind"`, `strip = true`). `[profile.release]` retains `overflow-checks = true` (head-to-head `corpus_stress` benchmark on the 14-file `samples/` corpus showed no reliable speedup from disabling overflow checks: `release` median `1832.7 ms` vs `bloodrust` median `2022.3 ms`, `0.906×`, though `bloodrust` binary is `39.9 KB` smaller).
+  - Upgraded `[lints.rust] unsafe_op_in_unsafe_fn` to `"forbid"` and `[lints.clippy] undocumented_unsafe_blocks` to `"deny"`.
+- **Cache-Line Alignment & Hot-Loop Allocation Reduction**:
+  - Wrapped `Book.render_cache` and `Book.hydrated_cache` in a zero-dependency `#[repr(align(64))] struct CacheAligned<T>` (`src/book/mod.rs`) to eliminate potential false sharing (`cache-audit` now reports `0` findings across 153 structs).
+  - Added explicit `// SAFETY:` comments directly above all 17 `pub unsafe extern "C" fn` signatures in `src/ffi.rs`.
+  - Replaced `norm.to_lowercase()` inside giant-archive indexing with zero-alloc ASCII byte checks (`src/archive.rs`).
+  - Avoided duplicate fragment-less `base` `String` allocation in `collect_toc_titles` (`src/webpub.rs`).
+  - Replaced `push_str(&format!(...))` hot-loop allocations (including per-code-unit `rtf_escape`) with zero-alloc `write!`/`writeln!` across `src/formats/office_and_markup.rs` (DOCX, ODT, RTF) and `src/formats/web_and_archives.rs` (FB2).
+- **Dependency Updates (`Cargo.lock`)**:
+  - Ran `cargo update`, updating 20 packages to the highest Rust 1.92-compatible versions, including `flate2` (`1.1.11` → `1.2.0`), `zip` (`9.10.0` → `9.10.1`), `tokio` (`1.55.0` → `1.55.1`), `thiserror` / `thiserror-impl` (`2.0.21` → `2.0.27`), `wasm-bindgen*` (`0.2.130` → `0.2.131`), `cipher` (`0.5.2` → `0.5.3`), `cc` (`1.15.0` → `1.16.0`), `proc-macro2` (`1.0.107` → `1.0.113`), `syn` (`3.0.10` → `3.0.12`), `async-trait` (`0.1.92` → `0.1.95`), `fs-err` (`3.3.2` → `3.3.3`), `js-sys` (`0.3.107` → `0.3.108`), `rustix` (`1.1.6` → `1.1.7`), and `siphasher` (`1.0.5` → `1.0.6`).
+
 ## [0.23.1] - 2026-12-21
 
 ### Fixed

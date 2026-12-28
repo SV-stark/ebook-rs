@@ -42,6 +42,7 @@ pub type CBookHandle = *mut Book;
 /// # Safety
 /// The caller must ensure `bytes_ptr` points to a valid buffer of `bytes_len` length.
 /// Returned handles are thread-safe for concurrent read access across multiple threads.
+// SAFETY: Caller must ensure `bytes_ptr` points to `bytes_len` readable bytes.
 #[cfg_attr(not(target_arch = "wasm32"), unsafe(no_mangle))]
 pub unsafe extern "C" fn ebook_rs_book_from_bytes(
     bytes_ptr: *const u8,
@@ -80,6 +81,7 @@ pub unsafe extern "C" fn ebook_rs_book_from_bytes(
 ///
 /// # Safety
 /// `path_ptr` must be a valid NUL-terminated C string.
+// SAFETY: Caller must ensure `path_ptr` is NULL or a valid NUL-terminated UTF-8 C string.
 #[cfg_attr(not(target_arch = "wasm32"), unsafe(no_mangle))]
 pub unsafe extern "C" fn ebook_rs_book_from_file(path_ptr: *const c_char) -> CBookHandle {
     if path_ptr.is_null() {
@@ -112,6 +114,7 @@ pub unsafe extern "C" fn ebook_rs_book_from_file(path_ptr: *const c_char) -> CBo
 ///
 /// # Safety
 /// `handle` must be a valid handle created by `ebook_rs_book_from_*`.
+// SAFETY: Caller must pass a handle returned by `ebook_rs_book_from_*` (or NULL).
 #[cfg_attr(not(target_arch = "wasm32"), unsafe(no_mangle))]
 pub unsafe extern "C" fn ebook_rs_section_count(handle: CBookHandle) -> usize {
     get_live_book(handle).map_or(0, |b| b.sections().len())
@@ -122,6 +125,7 @@ pub unsafe extern "C" fn ebook_rs_section_count(handle: CBookHandle) -> usize {
 ///
 /// # Safety
 /// `handle` must be valid and `out_len` must be non-null.
+// SAFETY: Caller must pass a valid book handle and a writable non-null `out_len` pointer.
 #[cfg_attr(not(target_arch = "wasm32"), unsafe(no_mangle))]
 pub unsafe extern "C" fn ebook_rs_get_cover(handle: CBookHandle, out_len: *mut usize) -> *mut u8 {
     if out_len.is_null() {
@@ -147,6 +151,7 @@ pub unsafe extern "C" fn ebook_rs_get_cover(handle: CBookHandle, out_len: *mut u
 ///
 /// # Safety
 /// `handle`, `path_ptr`, and `out_len` must be valid.
+// SAFETY: Caller must pass a valid handle, a NUL-terminated UTF-8 `path_ptr`, and writable `out_len`.
 #[cfg_attr(not(target_arch = "wasm32"), unsafe(no_mangle))]
 pub unsafe extern "C" fn ebook_rs_get_resource_bytes(
     handle: CBookHandle,
@@ -185,6 +190,7 @@ pub unsafe extern "C" fn ebook_rs_get_resource_bytes(
 ///
 /// # Safety
 /// `ptr` and `len` must match the buffer returned by `ebook_rs_get_*`.
+// SAFETY: Caller must pass `(ptr, len)` returned by `ebook_rs_get_*` at most once.
 #[cfg_attr(not(target_arch = "wasm32"), unsafe(no_mangle))]
 pub unsafe extern "C" fn ebook_rs_bytes_free(ptr: *mut u8, len: usize) {
     if !ptr.is_null() && len > 0 {
@@ -200,6 +206,7 @@ pub unsafe extern "C" fn ebook_rs_bytes_free(ptr: *mut u8, len: usize) {
 ///
 /// # Safety
 /// The caller must pass a handle returned by this library.
+// SAFETY: Caller must pass a live handle returned by `ebook_rs_book_from_*` at most once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ebook_rs_book_free(handle: CBookHandle) {
     if handle.is_null() {
@@ -240,6 +247,7 @@ fn get_live_book(handle: CBookHandle) -> Option<Arc<Book>> {
 ///
 /// # Safety
 /// Handle must be a valid handle created by `ebook_rs_book_from_bytes`.
+// SAFETY: Caller must pass a live handle returned by `ebook_rs_book_from_*` (or NULL).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ebook_rs_get_metadata_json(handle: CBookHandle) -> *mut c_char {
     let book = match get_live_book(handle) {
@@ -260,6 +268,7 @@ pub unsafe extern "C" fn ebook_rs_get_metadata_json(handle: CBookHandle) -> *mut
 ///
 /// # Safety
 /// Handle must be a valid handle.
+// SAFETY: Caller must pass a live handle returned by `ebook_rs_book_from_*` (or NULL).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ebook_rs_get_toc_json(handle: CBookHandle) -> *mut c_char {
     let book = match get_live_book(handle) {
@@ -280,6 +289,7 @@ pub unsafe extern "C" fn ebook_rs_get_toc_json(handle: CBookHandle) -> *mut c_ch
 ///
 /// # Safety
 /// Handle must be a valid handle.
+// SAFETY: Caller must pass a live handle returned by `ebook_rs_book_from_*` (or NULL).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ebook_rs_get_section_html(
     handle: CBookHandle,
@@ -301,6 +311,7 @@ pub unsafe extern "C" fn ebook_rs_get_section_html(
 ///
 /// # Safety
 /// Handle and `query_ptr` must be valid pointers.
+// SAFETY: Caller must pass a live handle and a NUL-terminated UTF-8 `query_ptr` (or NULL).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ebook_rs_search_json(
     handle: CBookHandle,
@@ -335,6 +346,7 @@ pub unsafe extern "C" fn ebook_rs_search_json(
 ///
 /// # Safety
 /// Handle must be a valid handle.
+// SAFETY: Caller must pass a live handle returned by `ebook_rs_book_from_*` (or NULL).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ebook_rs_to_rag_chunks_json(
     handle: CBookHandle,
@@ -364,6 +376,7 @@ pub unsafe extern "C" fn ebook_rs_to_rag_chunks_json(
 ///
 /// # Safety
 /// Handle must be a valid handle created by `ebook_rs_book_from_bytes`.
+// SAFETY: Caller must pass a live handle returned by `ebook_rs_book_from_*` (or NULL).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ebook_rs_get_locations_json(handle: CBookHandle) -> *mut c_char {
     let book = match get_live_book(handle) {
@@ -384,6 +397,7 @@ pub unsafe extern "C" fn ebook_rs_get_locations_json(handle: CBookHandle) -> *mu
 ///
 /// # Safety
 /// Handle must be a valid handle created by `ebook_rs_book_from_bytes`.
+// SAFETY: Caller must pass a live handle returned by `ebook_rs_book_from_*` (or NULL).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ebook_rs_to_readium_locator_json(
     handle: CBookHandle,
@@ -412,6 +426,7 @@ pub unsafe extern "C" fn ebook_rs_to_readium_locator_json(
 ///
 /// # Safety
 /// Handle must be a valid handle created by `ebook_rs_book_from_bytes`.
+// SAFETY: Caller must pass a live handle returned by `ebook_rs_book_from_*` (or NULL).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ebook_rs_get_book_progress_json(
     handle: CBookHandle,
@@ -441,6 +456,7 @@ pub unsafe extern "C" fn ebook_rs_get_book_progress_json(
 ///
 /// # Safety
 /// Handle must be a valid handle created by `ebook_rs_book_from_bytes`.
+// SAFETY: Caller must pass a live handle returned by `ebook_rs_book_from_*` (or NULL).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ebook_rs_locator_from_progression_json(
     handle: CBookHandle,
@@ -467,6 +483,7 @@ pub unsafe extern "C" fn ebook_rs_locator_from_progression_json(
 ///
 /// # Safety
 /// Pointer must have been allocated by this library or NULL.
+// SAFETY: Caller must pass a pointer returned by an `ebook_rs_*` function at most once (or NULL).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ebook_rs_string_free(ptr: *mut c_char) {
     if ptr.is_null() {

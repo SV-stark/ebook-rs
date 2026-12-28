@@ -176,9 +176,12 @@ fn nav_point_to_webpub_link(p: &crate::nav::NavPoint) -> WebpubLink {
 fn collect_toc_titles(points: &[crate::nav::NavPoint], out: &mut ahash::AHashMap<String, String>) {
     for p in points {
         if !p.href.is_empty() && !p.label.trim().is_empty() {
-            let base = p.href.split('#').next().unwrap_or(&p.href).to_string();
+            let base = p.href.split('#').next().unwrap_or(&p.href);
             out.entry(p.href.clone()).or_insert_with(|| p.label.clone());
-            out.entry(base).or_insert_with(|| p.label.clone());
+            if base.len() != p.href.len() {
+                out.entry(base.to_string())
+                    .or_insert_with(|| p.label.clone());
+            }
         }
         collect_toc_titles(&p.subitems, out);
     }
