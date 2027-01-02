@@ -113,10 +113,10 @@ impl KfxContainer {
                     .field(crate::kfx::symbols::SYM_DOC_SYMBOL_LENGTH as u64)
                     .and_then(|v| v.as_u64())
                 && let (Ok(so), Ok(sl)) = (usize::try_from(sym_off), usize::try_from(sym_len))
+                && sl >= 4
+                && so.saturating_add(sl) <= bytes.len()
             {
-                if sl >= 4 && so.saturating_add(sl) <= bytes.len() {
-                    doc_symbols = parse_doc_symbols(&bytes[so..so + sl]);
-                }
+                doc_symbols = parse_doc_symbols(&bytes[so..so + sl]);
             }
         }
 
