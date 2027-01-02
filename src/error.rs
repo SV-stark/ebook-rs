@@ -22,6 +22,13 @@ pub enum EbookError {
     CorruptedData(String),
     /// Missing file, entry, or resource within an eBook archive.
     NotFound(String),
+    /// A Cargo feature required for this format or operation is not enabled.
+    FeatureDisabled {
+        feature: &'static str,
+        message: String,
+    },
+    /// A detected format is intentionally unsupported (with a user-facing hint).
+    UnsupportedFormat { format: String, hint: String },
     /// General or custom operation error message.
     Custom(String),
 }
@@ -38,8 +45,22 @@ impl EbookError {
             | EbookError::InvalidFormat(msg)
             | EbookError::CorruptedData(msg)
             | EbookError::NotFound(msg)
+            | EbookError::FeatureDisabled { message: msg, .. }
+            | EbookError::UnsupportedFormat { hint: msg, .. }
             | EbookError::Custom(msg) => msg,
         }
+    }
+
+    /// Returns `true` if this is an [`EbookError::FeatureDisabled`] variant.
+    #[must_use]
+    pub const fn is_feature_disabled(&self) -> bool {
+        matches!(self, EbookError::FeatureDisabled { .. })
+    }
+
+    /// Returns `true` if this is an [`EbookError::UnsupportedFormat`] variant.
+    #[must_use]
+    pub const fn is_unsupported_format(&self) -> bool {
+        matches!(self, EbookError::UnsupportedFormat { .. })
     }
 
     /// Returns `true` if this is an [`EbookError::Io`] variant.
@@ -83,6 +104,8 @@ impl fmt::Display for EbookError {
             EbookError::InvalidFormat(msg) => write!(f, "invalid format: {msg}"),
             EbookError::CorruptedData(msg) => write!(f, "corrupted data: {msg}"),
             EbookError::NotFound(msg) => write!(f, "not found: {msg}"),
+            EbookError::FeatureDisabled { message, .. } => write!(f, "{message}"),
+            EbookError::UnsupportedFormat { hint, .. } => write!(f, "{hint}"),
             EbookError::Custom(msg) => write!(f, "{msg}"),
         }
     }

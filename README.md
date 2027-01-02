@@ -144,6 +144,30 @@ Measured on `samples/` (3-run median) with release `ebook_rs.exe` (`v0.24.0`, `6
 | LIT (`947 KB`) | 165.3 ms | 2,955.2 ms | **17.9×** |
 | TXT (`140 KB`) | 150.1 ms | 2,912.6 ms | **19.4×** |
 
+### Latest Corpus Conversion Benchmark: `ebook-rs` vs Calibre 9.21 (`corpus/`)
+
+Measured with release `target\release\ebook-rs.exe convert` vs Calibre 9.21 `ebook-convert.exe` (3-run median; 1-run for Calibre `pdf`/`kfx`) on *Dracula* and *A Tale of Two Cities* (16 MB RTF):
+
+| Conversion | `ebook-rs` | Calibre 9.21 | Speedup |
+|---|---:|---:|---:|
+| **Dracula EPUB → KFX** | 0.315 s | 46.95 s | **149.2×** |
+| **Dracula EPUB → PDF** | 0.332 s | 19.85 s | **59.7×** |
+| **Dracula KFX → EPUB** | 0.177 s | 6.34 s | **35.8×** |
+| **Dracula DOCX → EPUB** | 0.242 s | 4.19 s | **17.3×** |
+| **Dracula EPUB → DOCX** | 0.345 s | 4.68 s | **13.6×** |
+| **Dracula EPUB → FB2** | 0.321 s | 3.99 s | **12.4×** |
+| **Dracula LIT → EPUB** | 0.263 s | 3.25 s | **12.3×** |
+| **Dracula MOBI → EPUB** | 0.226 s | 2.56 s | **11.3×** |
+| **Tale RTF (16 MB) → EPUB** | 0.677 s | 7.24 s | **10.7×** |
+| **Dracula AZW3 → EPUB** | 0.245 s | 2.56 s | **10.4×** |
+| **Dracula FB2 → EPUB** | 0.260 s | 2.48 s | **9.6×** |
+| **Dracula EPUB → TXT** | 0.292 s | 2.57 s | **8.8×** |
+| **Dracula EPUB → RTF** | 0.341 s | 2.67 s | **7.8×** |
+| **Dracula EPUB → MOBI** | 1.038 s | 4.55 s | **4.4×** |
+| **Dracula EPUB → AZW3** | 1.072 s | 2.53 s | **2.4×** |
+
+*Corpus fidelity & throughput (`cargo run --release --example corpus_fidelity -- corpus`): **54/57** parsed OK (`3` `.pdf` skipped without `--features pdf`), **54/54** EPUB 3 round-trip OK, **0 panics**; RTF 16 MB parse improved from `677.1 ms` (`22.7 MB/s`) to **`239.1 ms` (`64.2 MB/s`)** after zero-alloc `\pict` hex decoding.*
+
 ---
 
 ## ⚡ Format Conversion Benchmark (`ebook-rs` vs Calibre `ebook-convert`)

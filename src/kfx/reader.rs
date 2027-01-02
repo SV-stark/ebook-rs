@@ -242,7 +242,11 @@ impl KfxBook {
                     continue;
                 }
                 if let Some(data) = raw_fonts_map.get(loc) {
-                    let fname = loc.rsplit('/').next().unwrap_or(loc);
+                    let fname = loc
+                        .rsplit(['/', '\\'])
+                        .next()
+                        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+                        .unwrap_or("font");
                     let safe_fname = if fname.contains('.') {
                         fname.to_string()
                     } else {
@@ -258,7 +262,11 @@ impl KfxBook {
                 if used_font_locs.contains(loc.as_str()) {
                     continue;
                 }
-                let fname = loc.rsplit('/').next().unwrap_or(loc.as_str());
+                let fname = loc
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+                    .unwrap_or("font.otf");
                 font_counter += 1;
                 resources.insert(
                     format!("OEBPS/fonts/{font_counter:04}_{fname}"),
@@ -453,7 +461,8 @@ impl KfxBook {
             let sec_id = "kfx_sec_0".to_string();
             let raw_html = format!(
                 "<div class=\"kfx-content\"><h1>{}</h1><p>{}</p></div>",
-                metadata.title, clean_text
+                xml_escape(&metadata.title),
+                clean_text
             );
 
             let section = Section {
@@ -498,7 +507,8 @@ impl KfxBook {
 
                 let raw_html = format!(
                     "<div class=\"kfx-section\"><h2>{}</h2><div>\n{}</div></div>",
-                    label, chap_html
+                    xml_escape(&label),
+                    chap_html
                 );
                 let plain_text = crate::section::extract_plain_text(&raw_html);
                 let plain_text_lower = plain_text.to_lowercase();
@@ -867,8 +877,10 @@ fn render_text_with_style_events(
         if off < 0 || len <= 0 {
             continue;
         }
-        let start = (off as usize).min(total);
-        let end = (start + len as usize).min(total);
+        let start = usize::try_from(off).unwrap_or(total).min(total);
+        let end = start
+            .saturating_add(usize::try_from(len).unwrap_or(usize::MAX))
+            .min(total);
         if end <= start {
             continue;
         }

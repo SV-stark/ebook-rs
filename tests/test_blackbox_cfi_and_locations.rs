@@ -161,3 +161,77 @@ fn test_book_progress_and_locator_without_generate_locations() {
         assert!(rev_json.contains("totalProgression"));
     }
 }
+
+// Ported edge cases from johnfactotum/foliate-js tests/epubcfi-tests.js
+#[test]
+fn test_foliate_cfi_comparison_edge_cases() {
+    use std::cmp::Ordering;
+
+    let cases = [
+        ("/6/4!/10", "/6/4!/10", Ordering::Equal),
+        ("/6/4!/2/3:0", "/6/4!/2", Ordering::Greater),
+        ("/6/4!/2/4/6/8/10/3:0", "/6/4!/4", Ordering::Less),
+        (
+            "/6/4[chap0^]!/1ref^^]!/4[body01^^]/10[para^]^,05^^]",
+            "/6/4!/4/10",
+            Ordering::Equal,
+        ),
+        (
+            "/6/4[chap0^]!/1ref^^]!/4[body01^^],/10[para^]^,05^^],/15:10[foo^]]",
+            "/6/4!/4/12",
+            Ordering::Less,
+        ),
+        ("/6/4", "/6/4!/2", Ordering::Less),
+        ("/6/4!/2", "/6/4!/2!/2", Ordering::Less),
+    ];
+
+    for (a_str, b_str, expected) in cases {
+        let a = Cfi::parse(a_str).unwrap_or_else(|e| panic!("failed to parse {a_str}: {e}"));
+        let b = Cfi::parse(b_str).unwrap_or_else(|e| panic!("failed to parse {b_str}: {e}"));
+        assert_eq!(a.compare(&b), expected, "compare({a_str}, {b_str})");
+    }
+}
+
+#[test]
+fn test_foliate_cfi_escaped_id_assertions() {
+    // Special characters in ID assertions: ^] ! , ^
+    let cfi = Cfi::parse("epubcfi(/6/4[chap0^]!/1ref^^])").unwrap();
+    assert_eq!(cfi.path.steps[1].index, 4);
+    assert_eq!(
+        cfi.path.steps[1].element_id.as_deref(),
+        Some("chap0]!/1ref^")
+    );
+    let cfi_ind = Cfi::parse("epubcfi(/6/4[chap0^]!/1ref^^]!/4/2)").unwrap();
+    assert_eq!(cfi_ind.spine_index(), 1);
+
+    let dom_cfi = Cfi::parse("epubcfi(/4[body0^]!/1^^]/10[para^]/0^,/5]/3:10)").unwrap();
+    assert_eq!(
+        dom_cfi.path.steps[0].element_id.as_deref(),
+        Some("body0]!/1^")
+    );
+    assert_eq!(
+        dom_cfi.path.steps[1].element_id.as_deref(),
+        Some("para]/0,/5")
+    );
+    assert_eq!(dom_cfi.char_offset(), 10);
+
+    let img_cfi = Cfi::parse("epubcfi(/4[body0^]!/1^^]/16[s^]^[vgimg])").unwrap();
+    assert_eq!(
+        img_cfi.path.steps[1].element_id.as_deref(),
+        Some("s][vgimg")
+    );
+
+    // Malformed single-comma CFI must not panic
+    let single_comma = Cfi::parse("epubcfi(/6/2,foo)");
+    assert!(single_comma.is_ok() || single_comma.is_err());
+
+    // Builder escapes reserved characters in element_id
+    let built = Cfi::from_spine_index(1, Some("chap0]!/1ref^"), 7);
+    assert!(built.to_string().contains("[chap0^]^!/1ref^^]"));
+    let reparsed = Cfi::parse(&built.to_string()).unwrap();
+    assert_eq!(
+        reparsed.path.steps[1].element_id.as_deref(),
+        Some("chap0]!/1ref^")
+    );
+    assert_eq!(reparsed.char_offset(), 7);
+}

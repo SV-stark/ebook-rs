@@ -596,12 +596,14 @@ impl RtfBook {
             ..Default::default()
         };
 
+        let manifest = crate::opf::image_manifest_from_archive(&archive);
+
         let opf = OpfPackage {
             version: "3.0".to_string(),
             opf_path: "content.opf".to_string(),
             opf_dir: "".to_string(),
             metadata,
-            manifest: AHashMap::new(),
+            manifest,
             spine,
             guide: Vec::new(),
             toc_item_id: None,
@@ -633,17 +635,31 @@ impl RtfBook {
     }
 }
 
-fn hex_to_bytes(hex: &str) -> Result<Vec<u8>, String> {
-    let clean: String = hex.chars().filter(|c| c.is_ascii_hexdigit()).collect();
-    if !clean.len().is_multiple_of(2) {
-        return Err("Invalid hex length".to_string());
+#[inline]
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
     }
-    let mut bytes = Vec::with_capacity(clean.len() / 2);
-    let chars: Vec<char> = clean.chars().collect();
-    for chunk in chars.chunks(2) {
-        let pair: String = chunk.iter().collect();
-        let b = u8::from_str_radix(&pair, 16).map_err(|e| e.to_string())?;
-        bytes.push(b);
+}
+
+fn hex_to_bytes(hex: &str) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::with_capacity(hex.len() / 2);
+    let mut hi: Option<u8> = None;
+    for &b in hex.as_bytes() {
+        let Some(n) = hex_nibble(b) else {
+            continue;
+        };
+        if let Some(h) = hi.take() {
+            bytes.push((h << 4) | n);
+        } else {
+            hi = Some(n);
+        }
+    }
+    if hi.is_some() {
+        return Err("Invalid hex length".to_string());
     }
     Ok(bytes)
 }

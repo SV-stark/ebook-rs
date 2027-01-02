@@ -77,6 +77,121 @@ pub struct Book {
     pub(crate) hydrated_cache: CacheAligned<parking_lot::Mutex<HydratedSectionCache>>,
 }
 
+/// Compact publication overview for library cards, logs, and diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BookSummary {
+    pub title: String,
+    pub creators: Vec<String>,
+    pub languages: Vec<String>,
+    pub section_count: usize,
+    pub word_count: usize,
+    pub image_count: usize,
+    pub toc_count: usize,
+    pub is_rtl: bool,
+    pub is_fxl: bool,
+    pub is_lcp_encrypted: bool,
+}
+
+/// Binary resource payload paired with its MIME type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourcePayload {
+    pub bytes: Vec<u8>,
+    pub mime_type: String,
+}
+
+impl ResourcePayload {
+    /// Encode this resource as an inline `data:<mime>;base64,...` URI.
+    #[must_use]
+    pub fn to_data_uri(&self) -> String {
+        use base64::Engine as _;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&self.bytes);
+        format!("data:{};base64,{encoded}", self.mime_type)
+    }
+}
+
+/// High-level options for [`Book::render_section_view`].
+#[derive(Debug, Clone)]
+pub struct ReaderViewOptions {
+    pub sanitize: crate::sanitizer::SanitizeOptions,
+    pub typography: crate::sanitizer::TypographySettings,
+    pub include_tts_tokens: bool,
+    pub words_per_minute: u32,
+}
+
+impl Default for ReaderViewOptions {
+    fn default() -> Self {
+        Self {
+            sanitize: crate::sanitizer::SanitizeOptions::default(),
+            typography: crate::sanitizer::TypographySettings::default(),
+            include_tts_tokens: false,
+            words_per_minute: 200,
+        }
+    }
+}
+
+impl ReaderViewOptions {
+    /// Preset using the light reader theme.
+    #[must_use]
+    pub fn light() -> Self {
+        Self::default()
+    }
+
+    /// Preset using the dark reader theme with automatic color remapping.
+    #[must_use]
+    pub fn dark() -> Self {
+        let mut opts = Self::default();
+        opts.typography.theme = crate::sanitizer::ThemeMode::Dark;
+        opts.sanitize.remap_colors_for_theme = Some(crate::sanitizer::ThemeMode::Dark);
+        opts
+    }
+
+    /// Preset using the sepia reader theme with automatic color remapping.
+    #[must_use]
+    pub fn sepia() -> Self {
+        let mut opts = Self::default();
+        opts.typography.theme = crate::sanitizer::ThemeMode::Sepia;
+        opts.sanitize.remap_colors_for_theme = Some(crate::sanitizer::ThemeMode::Sepia);
+        opts
+    }
+
+    /// Preset using the high-contrast reader theme.
+    #[must_use]
+    pub fn high_contrast() -> Self {
+        let mut opts = Self::default();
+        opts.typography.theme = crate::sanitizer::ThemeMode::HighContrast;
+        opts.sanitize.remap_colors_for_theme = Some(crate::sanitizer::ThemeMode::HighContrast);
+        opts
+    }
+}
+
+/// Single-call reader-ready payload returned by [`Book::render_section_view`].
+#[derive(Debug, Clone)]
+pub struct RenderedSectionView {
+    pub spine_index: usize,
+    pub href: String,
+    pub html: String,
+    pub plain_text: String,
+    pub toc_label: Option<String>,
+    pub viewport_width: Option<f64>,
+    pub viewport_height: Option<f64>,
+    pub word_count: usize,
+    pub reading_time_minutes: f32,
+    pub tts_tokens: Option<Vec<crate::section::TtsWordToken>>,
+}
+
+impl std::fmt::Debug for Book {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Book")
+            .field("title", &self.opf.metadata.title)
+            .field("creators", &self.opf.metadata.creators)
+            .field("sections", &self.sections.len())
+            .field("toc", &self.toc.len())
+            .field("manifest", &self.opf.manifest.len())
+            .field("lcp_encrypted", &self.lcp_license.is_some())
+            .finish()
+    }
+}
+
 impl Clone for Book {
     fn clone(&self) -> Self {
         Self {
@@ -106,6 +221,167 @@ impl Clone for Book {
 }
 
 impl Book {
+    /// Returns a compact [`BookSummary`] suitable for library cards and diagnostics.
+    #[must_use]
+    pub fn summary(&self) -> BookSummary {
+        let word_count = self
+            .sections
+            .iter()
+            .map(|s| count_words(&s.plain_text))
+            .sum();
+        let image_count = self
+            .opf
+            .manifest
+            .values()
+            .filter(|m| m.media_type.starts_with("image/"))
+            .count();
+        let is_rtl = self.opf.metadata.direction == PageProgressionDirection::Rtl;
+        let is_fxl = self.layout.layout_mode == crate::layout::LayoutMode::PrePaginated;
+        BookSummary {
+            title: self.opf.metadata.title.clone(),
+            creators: self.opf.metadata.creators.clone(),
+            languages: self.opf.metadata.languages.clone(),
+            section_count: self.sections.len(),
+            word_count,
+            image_count,
+            toc_count: self.toc.len(),
+            is_rtl,
+            is_fxl,
+            is_lcp_encrypted: self.lcp_license.is_some(),
+        }
+    }
+
+    /// Return all `image/*` manifest items sorted by path.
+    #[must_use]
+    pub fn list_images(&self) -> Vec<ManifestItem> {
+        let mut imgs: Vec<ManifestItem> = self
+            .opf
+            .manifest
+            .values()
+            .filter(|m| m.media_type.starts_with("image/"))
+            .cloned()
+            .collect();
+        imgs.sort_by(|a, b| a.full_path.cmp(&b.full_path));
+        imgs
+    }
+
+    /// Fetch an archive resource as a typed [`ResourcePayload`] with MIME type and `data:` URI helper.
+    pub fn resource_payload(&self, path: &str) -> Result<ResourcePayload, EbookError> {
+        let (bytes, mime_type) = self.resource_bytes(path)?;
+        Ok(ResourcePayload {
+            bytes,
+            mime_type: mime_type.to_string(),
+        })
+    }
+
+    /// Find the first [`NavPoint`] matching a spine section index (ignoring `#fragment` anchors).
+    #[must_use]
+    pub fn toc_entry_for_section(&self, spine_index: usize) -> Option<&NavPoint> {
+        let sec = self.sections.get(spine_index)?;
+        let target_full = sec.full_path.split('#').next().unwrap_or(&sec.full_path);
+        let target_href = sec.href.split('#').next().unwrap_or(&sec.href);
+        find_toc_entry_recursive(&self.toc, target_full, target_href)
+    }
+
+    /// Render a spine section into a sanitized, themed, reader-ready [`RenderedSectionView`]
+    /// in a single call (including TOC label, viewport, reading time, and optional TTS tokens).
+    pub fn render_section_view(
+        &self,
+        spine_index: usize,
+        options: &ReaderViewOptions,
+    ) -> Result<RenderedSectionView, EbookError> {
+        let sec = self.section(spine_index)?;
+        let html = crate::sanitizer::render_section_for_reader(
+            &sec.processed_html,
+            &options.sanitize,
+            &options.typography,
+        );
+        let word_count = count_words(&sec.plain_text);
+        let wpm = options.words_per_minute.max(1) as f32;
+        let reading_time_minutes = round_tenths(word_count as f32 / wpm);
+        let toc_label = self
+            .toc_entry_for_section(spine_index)
+            .map(|n| n.label.clone());
+        let tts_tokens = options.include_tts_tokens.then(|| sec.tokenize_tts_words());
+        Ok(RenderedSectionView {
+            spine_index,
+            href: sec.href.clone(),
+            html,
+            plain_text: sec.plain_text.clone(),
+            toc_label,
+            viewport_width: sec.viewport_width,
+            viewport_height: sec.viewport_height,
+            word_count,
+            reading_time_minutes,
+            tts_tokens,
+        })
+    }
+
+    /// Open a book using sensible reader defaults: lazy hydration for `.epub`/`.kepub`
+    /// archives and safe buffered loading for all other formats.
+    pub fn open_auto<P: AsRef<Path>>(path: P) -> Result<Self, EbookError> {
+        let p = path.as_ref();
+        let is_epub = p.extension().and_then(|e| e.to_str()).is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("epub") || ext.eq_ignore_ascii_case("kepub")
+        });
+        if is_epub {
+            Self::options().enable_lazy().open_file(p)
+        } else {
+            Self::from_file(p)
+        }
+    }
+
+    /// Resolve a TOC/landmark/link `href` to `(spine_index, optional_fragment)`.
+    /// Strips `#fragment`, ignores leading `/` or `./`, and matches exact `full_path`,
+    /// `href`, or trailing path suffix.
+    #[must_use]
+    pub fn resolve_href_to_spine(&self, href: &str) -> Option<(usize, Option<String>)> {
+        let trimmed = href.trim();
+        let (path_part, frag) = match trimmed.split_once('#') {
+            Some((p, f)) if !f.is_empty() => (p, Some(f.to_string())),
+            Some((p, _)) => (p, None),
+            None => (trimmed, None),
+        };
+        let norm = crate::archive::normalize_path(path_part);
+        if norm.is_empty() {
+            return None;
+        }
+        let target_low = norm.to_ascii_lowercase();
+        for (idx, sec) in self.sections.iter().enumerate() {
+            let full_norm = crate::archive::normalize_path(&sec.full_path).to_ascii_lowercase();
+            let href_norm = crate::archive::normalize_path(&sec.href).to_ascii_lowercase();
+            if full_norm == target_low
+                || href_norm == target_low
+                || full_norm.ends_with(&format!("/{target_low}"))
+                || target_low.ends_with(&format!("/{href_norm}"))
+            {
+                return Some((idx, frag));
+            }
+        }
+        None
+    }
+
+    /// Return the print page label from `page_list` corresponding to a spine section, if any.
+    #[must_use]
+    pub fn page_label_for_section(&self, spine_index: usize) -> Option<&str> {
+        let sec = self.sections.get(spine_index)?;
+        let sec_full = crate::archive::normalize_path(&sec.full_path).to_ascii_lowercase();
+        let sec_href = crate::archive::normalize_path(&sec.href).to_ascii_lowercase();
+        for item in &self.page_list {
+            let p_href =
+                crate::archive::normalize_path(item.href.split('#').next().unwrap_or(&item.href))
+                    .to_ascii_lowercase();
+            if !p_href.is_empty()
+                && (p_href == sec_full
+                    || p_href == sec_href
+                    || sec_full.ends_with(&format!("/{p_href}")))
+            {
+                return Some(item.label.as_str());
+            }
+        }
+        None
+    }
+
     /// Returns a [`BookOpenOptions`] builder for opening a book with custom options
     /// (passphrase, lazy hydration, title fallback, or memory-mapped I/O).
     pub fn options() -> BookOpenOptions {
@@ -196,7 +472,10 @@ impl Book {
             || bytes.starts_with(b"Rar!\x1a\x07\x01\x00")
             || bytes.starts_with(b"Rar!\x1a\x07")
         {
-            return Err(EbookError::InvalidFormat("CBR (RAR format) is not supported in pure-Rust mode (RARv4/RARv5 detected). Please convert the file to CBZ (ZIP format).".to_string()));
+            return Err(EbookError::UnsupportedFormat {
+                format: "cbr".to_string(),
+                hint: "CBR (RAR format) is not supported in pure-Rust mode (RARv4/RARv5 detected). Please convert the file to CBZ (ZIP format).".to_string(),
+            });
         }
         if bytes.starts_with(b"%PDF-") {
             return crate::pdf::PdfBook::parse(bytes, title_fallback);
@@ -451,45 +730,50 @@ impl Book {
                         viewport_height: None,
                     });
                 } else {
-                    let lcp_html = if let (Some(lic), Some(pp)) = (&lcp_license, &lcp_passphrase)
-                        && lcp_encryption.is_encrypted(&man_item.full_path)
+                    let is_lcp_encrypted = lcp_license.is_some()
+                        && lcp_passphrase.is_some()
+                        && lcp_encryption.is_encrypted(&man_item.full_path);
+                    let section_res = if is_lcp_encrypted
+                        && let (Some(lic), Some(pp)) = (&lcp_license, &lcp_passphrase)
                     {
-                        archive
-                            .read_bytes(&man_item.full_path)
-                            .ok()
-                            .and_then(|raw| {
-                                crate::lcp::LcpDecryptor::decrypt_resource(
-                                    &raw,
-                                    pp,
-                                    lic,
-                                    lcp_encryption.is_compressed(&man_item.full_path),
-                                )
-                                .ok()
-                            })
-                    } else {
-                        None
-                    };
-                    let section_res = if let Some(decrypted_bytes) = lcp_html {
-                        let raw_html =
-                            crate::dom::decode_bytes_with_encoding(&decrypted_bytes, None);
-                        let plain_text = crate::section::extract_plain_text(&raw_html);
-                        let plain_text_lower = plain_text.to_lowercase();
-                        let char_count = plain_text.chars().count();
-                        let (viewport_width, viewport_height) =
-                            crate::section::parse_viewport_meta(&raw_html);
-                        Ok(Section {
-                            index: idx,
-                            idref: spine_item.idref.clone(),
-                            href: man_item.href.clone(),
-                            full_path: man_item.full_path.clone(),
-                            processed_html: raw_html.clone(),
-                            raw_html,
-                            plain_text,
-                            plain_text_lower,
-                            char_count,
-                            viewport_width,
-                            viewport_height,
-                        })
+                        match archive.read_bytes(&man_item.full_path) {
+                            Ok(raw) => match crate::lcp::LcpDecryptor::decrypt_resource(
+                                &raw,
+                                pp,
+                                lic,
+                                lcp_encryption.is_compressed(&man_item.full_path),
+                            ) {
+                                Ok(decrypted_bytes) => {
+                                    let raw_html = crate::dom::decode_bytes_with_encoding(
+                                        &decrypted_bytes,
+                                        None,
+                                    );
+                                    let plain_text = crate::section::extract_plain_text(&raw_html);
+                                    let plain_text_lower = plain_text.to_lowercase();
+                                    let char_count = plain_text.chars().count();
+                                    let (viewport_width, viewport_height) =
+                                        crate::section::parse_viewport_meta(&raw_html);
+                                    Ok(Section {
+                                        index: idx,
+                                        idref: spine_item.idref.clone(),
+                                        href: man_item.href.clone(),
+                                        full_path: man_item.full_path.clone(),
+                                        processed_html: raw_html.clone(),
+                                        raw_html,
+                                        plain_text,
+                                        plain_text_lower,
+                                        char_count,
+                                        viewport_width,
+                                        viewport_height,
+                                    })
+                                }
+                                Err(e) => Err(EbookError::InvalidFormat(format!(
+                                    "LCP decryption failed for '{}': {e}",
+                                    man_item.full_path
+                                ))),
+                            },
+                            Err(e) => Err(e),
+                        }
                     } else {
                         Section::new(
                             idx,
@@ -1108,19 +1392,21 @@ impl Book {
         if !section.raw_html.is_empty() || section.full_path.is_empty() {
             return;
         }
-        let raw_opt = if let (Some(lic), Some(pp)) = (lcp_license, lcp_passphrase)
-            && lcp_encryption.is_encrypted(&section.full_path)
-        {
-            archive.read_bytes(&section.full_path).ok().and_then(|raw| {
-                crate::lcp::LcpDecryptor::decrypt_resource(
-                    &raw,
-                    pp,
-                    lic,
-                    lcp_encryption.is_compressed(&section.full_path),
-                )
-                .ok()
-                .map(|bytes| crate::dom::decode_bytes_with_encoding(&bytes, None))
-            })
+        let raw_opt = if lcp_encryption.is_encrypted(&section.full_path) {
+            if let (Some(lic), Some(pp)) = (lcp_license, lcp_passphrase) {
+                archive.read_bytes(&section.full_path).ok().and_then(|raw| {
+                    crate::lcp::LcpDecryptor::decrypt_resource(
+                        &raw,
+                        pp,
+                        lic,
+                        lcp_encryption.is_compressed(&section.full_path),
+                    )
+                    .ok()
+                    .map(|bytes| crate::dom::decode_bytes_with_encoding(&bytes, None))
+                })
+            } else {
+                None
+            }
         } else {
             archive.read_string(&section.full_path).ok()
         };
@@ -2312,12 +2598,49 @@ fn extract_first_img_src(html: &str) -> Option<String> {
     None
 }
 
-fn find_nearest_element_id_anchor(html: &str, char_offset: usize) -> Option<String> {
-    let max_byte_offset = html
-        .char_indices()
-        .nth(char_offset)
-        .map(|(i, _)| i)
-        .unwrap_or_else(|| html.len());
+fn find_toc_entry_recursive<'a>(
+    items: &'a [NavPoint],
+    target_full: &str,
+    target_href: &str,
+) -> Option<&'a NavPoint> {
+    for item in items {
+        let item_full = item.full_path.split('#').next().unwrap_or(&item.full_path);
+        let item_href = item.href.split('#').next().unwrap_or(&item.href);
+        if (!target_full.is_empty() && item_full == target_full)
+            || (!target_href.is_empty() && item_href == target_href)
+        {
+            return Some(item);
+        }
+        if let Some(found) = find_toc_entry_recursive(&item.subitems, target_full, target_href) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn find_nearest_element_id_anchor(html: &str, plain_char_offset: usize) -> Option<String> {
+    // Map `plain_char_offset` (index into extracted plain text) to the corresponding HTML byte offset
+    // by counting only visible text characters outside tags.
+    let mut visible_chars = 0usize;
+    let mut in_tag = false;
+    let mut max_byte_offset = html.len();
+    for (byte_idx, ch) in html.char_indices() {
+        if in_tag {
+            if ch == '>' {
+                in_tag = false;
+            }
+            continue;
+        }
+        if ch == '<' {
+            in_tag = true;
+            continue;
+        }
+        if visible_chars >= plain_char_offset {
+            max_byte_offset = byte_idx;
+            break;
+        }
+        visible_chars += 1;
+    }
 
     let mut search_idx = 0;
     let mut last_id: Option<String> = None;

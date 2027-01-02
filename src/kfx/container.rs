@@ -66,11 +66,12 @@ impl KfxContainer {
             return Err("Truncated KFX container header".to_string());
         }
 
-        let lossy = String::from_utf8_lossy(bytes);
-        if lossy.contains("$DRM")
-            || lossy.contains("DRM_V1")
-            || lossy.contains("DRM_V2")
-            || lossy.contains("kfx_drm")
+        let drm_scan_len = bytes.len().min(65_536);
+        let header_slice = &bytes[..drm_scan_len];
+        if memchr::memmem::find(header_slice, b"$DRM").is_some()
+            || memchr::memmem::find(header_slice, b"DRM_V1").is_some()
+            || memchr::memmem::find(header_slice, b"DRM_V2").is_some()
+            || memchr::memmem::find(header_slice, b"kfx_drm").is_some()
         {
             return Err("Book is protected by Amazon KFX DRM encryption. Please remove DRM to read or convert this book.".to_string());
         }
@@ -98,9 +99,10 @@ impl KfxContainer {
                 && let Some(idx_len) = info
                     .field(crate::kfx::symbols::SYM_INDEX_TABLE_LENGTH as u64)
                     .and_then(|v| v.as_u64())
+                && let (Ok(io), Ok(il)) = (usize::try_from(idx_off), usize::try_from(idx_len))
             {
-                curr_offset = idx_off as usize;
-                index_count = (idx_len as usize) / 24;
+                curr_offset = io;
+                index_count = il / 24;
             } else {
                 index_count = 0;
             }
@@ -110,9 +112,8 @@ impl KfxContainer {
                 && let Some(sym_len) = info
                     .field(crate::kfx::symbols::SYM_DOC_SYMBOL_LENGTH as u64)
                     .and_then(|v| v.as_u64())
+                && let (Ok(so), Ok(sl)) = (usize::try_from(sym_off), usize::try_from(sym_len))
             {
-                let so = sym_off as usize;
-                let sl = sym_len as usize;
                 if sl >= 4 && so.saturating_add(sl) <= bytes.len() {
                     doc_symbols = parse_doc_symbols(&bytes[so..so + sl]);
                 }

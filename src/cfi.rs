@@ -132,7 +132,9 @@ impl Cfi {
             },
         ];
 
-        let id_str = element_id.map(|s| format!("[{}]", s)).unwrap_or_default();
+        let id_str = element_id
+            .map(|s| format!("[{}]", escape_cfi_assertion(s)))
+            .unwrap_or_default();
         let raw = format!(
             "epubcfi(/6/{}{}!/4/2/1:{})",
             spine_step_idx, id_str, char_offset
@@ -148,6 +150,13 @@ impl Cfi {
             range_start: None,
             range_end: None,
         }
+    }
+
+    /// Canonical fallback CFI pointing to the start of a 0-based spine section
+    /// (`epubcfi(/6/{(idx+1)*2}!/4/2/1:0)`).
+    #[must_use]
+    pub fn for_section_start(spine_index: usize) -> Self {
+        Self::from_spine_index(spine_index, None, 0)
     }
 
     /// Extract the 0-based spine item index from this CFI, returning an error if no indirection step `!` is found (B5 Fix).
@@ -613,6 +622,17 @@ fn split_cfi_range(payload: &str) -> Option<Vec<&str>> {
     }
 }
 
+fn escape_cfi_assertion(id: &str) -> String {
+    let mut out = String::with_capacity(id.len());
+    for c in id.chars() {
+        if matches!(c, '^' | '[' | ']' | '(' | ')' | ',' | ';' | '!') {
+            out.push('^');
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn format_path(path: &CfiPath) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
@@ -620,12 +640,7 @@ fn format_path(path: &CfiPath) -> String {
         let _ = write!(out, "/{}", step.index);
         if let Some(ref id) = step.element_id {
             out.push('[');
-            for c in id.chars() {
-                if matches!(c, '^' | '[' | ']' | '(' | ')' | ',' | ';' | '!') {
-                    out.push('^');
-                }
-                out.push(c);
-            }
+            out.push_str(&escape_cfi_assertion(id));
             out.push(']');
         }
         if step.indirection {
@@ -645,28 +660,4 @@ fn format_path(path: &CfiPath) -> String {
         None => {}
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_cfi_parsing_and_formatting() {
-        let cfi_str = "epubcfi(/6/4[chap01ref]!/4/2/10/1:42)";
-        let cfi = Cfi::parse(cfi_str).unwrap();
-
-        assert_eq!(cfi.spine_index(), 1);
-        assert_eq!(cfi.char_offset(), 42);
-        assert_eq!(cfi.to_string(), cfi_str);
-    }
-
-    #[test]
-    fn test_cfi_with_comma_in_id() {
-        let cfi_str = "epubcfi(/6/4[chap01,heading]!/4/2:10)";
-        let cfi = Cfi::parse(cfi_str).expect("CFI with comma in ID should parse as single path");
-        assert_eq!(cfi.spine_index(), 1);
-        assert_eq!(cfi.char_offset(), 10);
-        assert!(cfi.range_start.is_none());
-    }
 }

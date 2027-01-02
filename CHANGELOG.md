@@ -5,6 +5,82 @@ All notable changes to `ebook-rs` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2027-01-02
+
+### Added
+
+- **Reader Developer-Experience APIs (`src/book/mod.rs`, `src/error.rs`, `src/dom.rs`, `src/cfi.rs`, `src/section.rs`, `src/lib.rs`, `examples/minimal_reader.rs`)**:
+  - Added `impl std::fmt::Debug for Book`, `BookSummary` + `Book::summary()`, `ResourcePayload` (`to_data_uri()`) + `Book::resource_payload()`, `Book::list_images()`, and `Book::toc_entry_for_section()`.
+  - Added one-call reader rendering: `ReaderViewOptions` (`Default`, `light()`, `dark()`, `sepia()`, `high_contrast()`), `RenderedSectionView`, and `Book::render_section_view()`.
+  - Added `Book::open_auto()`, `Book::resolve_href_to_spine()`, and `Book::page_label_for_section()`.
+  - Added `DomNode::to_xml()`, `DomNode::to_svg_bytes()` (auto-injecting SVG `xmlns`), and structured MathML AST (`MathNode` + `parse_mathml()`).
+  - Added `Cfi::for_section_start()`, `section::highlight_text_in_html()`, and crate-root re-export of `archive::resolve_relative_path`.
+  - Added typed `EbookError::FeatureDisabled` and `EbookError::UnsupportedFormat` variants (with `is_feature_disabled()` / `is_unsupported_format()`), used for disabled `pdf` and unsupported `cbr`/RAR inputs.
+  - Added `examples/minimal_reader.rs` starter example.
+- **MCP 2025-06-18 Spec Upgrades (`src/mcp.rs`)**:
+  - Extended protocol version negotiation to support `2025-06-18` and `2025-03-26` (defaulting to `2025-06-18`, retaining `2024-11-05` and `2024-10-07`).
+  - Attached `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`) to all 18 built-in tools.
+  - Added `resources/templates/list` advertising `ebook://{path}/metadata` and `ebook://{path}/toc`.
+  - Emitted `structuredContent` alongside `content` on `tools/call` whenever a tool returns a JSON object.
+- **Corpus Fidelity & Speed Harness (`examples/corpus_fidelity.rs`)**:
+  - Added an in-process parser fidelity and throughput benchmark comparing converted formats (including `*_oeb/` directories) against source `.epub` baselines on metadata, section count, word count, TOC, image manifest count, search hits, and EPUB 3 round-trip export.
+
+### Changed
+
+- **Zero-Dependency Documentation Site (`website/`, `.github/workflows/deploy-docs.yml`)**:
+  - Replaced Astro + Starlight + Sharp (and `website/package-lock.json`) with a zero-dependency Node.js static site generator (`website/build.mjs`) using only built-in modules, eliminating all documentation npm dependencies and supply-chain alerts.
+  - Redesigned the landing page and 3-column docs UI (`website/src/style.css`, `website/src/app.js`) with an obsidian dark / warm-paper light theme toggle, interactive reader & search demo, visual Calibre benchmark charts, tabbed code/install switchers, ScrollSpy TOC, and instant `⌘K` / `/` search.
+  - Updated `.github/workflows/deploy-docs.yml` to run `node build.mjs` directly on Node 22 without `npm install`.
+- **Benchmarks & Dependencies (`README.md`, `Cargo.lock`)**:
+  - Added latest `corpus/` CLI conversion benchmarks vs Calibre 9.21 (`15/15` conversions, up to `149.2×` on `EPUB → KFX`, `59.7×` on `EPUB → PDF`, `35.8×` on `KFX → EPUB`).
+  - Ran `cargo update`, updating 21 crates to the highest Rust 1.92–compatible versions (including `tiny_http` `0.12.4`, `serde_json` `1.0.158`, `thiserror` `2.0.32`, `syn` `3.0.15`, `wasm-bindgen*` `0.2.132`).
+- **RTF & PMLZ Parser Performance (`src/rtf.rs`, `src/formats/office_and_markup.rs`)**:
+  - Replaced per-byte `String` allocations in RTF `hex_to_bytes` with a zero-alloc nibble parser, cutting 16 MB RTF parse time from `677.1 ms` (`22.7 MB/s`) to `239.1 ms` (`64.2 MB/s`).
+  - Reused the line `Vec<char>` buffer across lines in `pml_to_html` (`~15–23%` faster PMLZ parsing).
+
+### Fixed
+
+- **Strict JSON-RPC `"id": null` Handling (`src/mcp.rs`)**:
+  - Added `deserialize_jsonrpc_id` so omitted `id` stays `None` (notification) while explicit `"id": null` deserializes as `Some(Value::Null)` and returns a response.
+- **Missing `image/*` Manifest Entries (`src/opf.rs`, `src/docx.rs`, `src/fb2.rs`, `src/lit.rs`, `src/mobi.rs`, `src/rtf.rs`)**:
+  - Added shared `image_manifest_from_archive` helper and wired it into `docx`, `fb2`, `lit` (after image extraction), `mobi`, and `rtf` parsers so `book.manifest()` accurately reports embedded images.
+
+- **HTML/CSS Sanitizer Hardening (`src/sanitizer.rs`)**:
+  - Sanitized `font_family` (stripping `<>{};\` and `\0`), allowlisted `text_align`, and guarded `line_height.is_finite()` before clamping in `generate_readium_css` to close `<style>`-breakout XSS and `NaN` CSS output.
+  - Guarded `parse_hex_luminance` with `hex.is_ascii()` to prevent UTF-8 char-boundary panics on non-ASCII hex values.
+  - Replaced regex event/URI stripping with structural `sanitize_tag_attributes` handling missing whitespace delimiters, entity-decoded scheme checks, `srcdoc`/`formaction`/`data`/`background`/`srcset`, protocol-relative `//` URLs, and quoted attribute preservation.
+  - Looped `<script>` and dangerous-block removal to a fixed point and added `<applet>`, `<template>`, `<foreignobject>`, `<base>`, `<animate>`, `<set>`, `<meta http-equiv="refresh">`, plus `<style>` `@import`/external `url()`/JS expression stripping.
+  - Replaced `is_dark_color` prefix matching with `parse_rgb_luminance` (and reused it in `is_light_color`), and added a delimiter check to `is_bionic_skip_close`.
+- **MCP Sandbox & Validation (`src/mcp.rs`)**:
+  - Rejected dangling symlinks in `resolve_sandboxed_path` via `symlink_metadata` to prevent sandbox escapes on output paths.
+  - Enforced `MAX_MCP_INPUT_BYTES` in `convert_ebook`, `validate_epub`, and `optimize_epub`.
+  - Required `.epub` output extension in `optimize_epub`, deferred `create_dir_all` until after input parsing succeeds, and switched `resources/read` to `strip_prefix("ebook://")` with selector validation before loading/caching.
+- **KFX Parser Safety & Escaping (`src/kfx/ion.rs`, `src/kfx/container.rs`, `src/kfx/reader.rs`)**:
+  - Fixed `i64::MIN` negation overflow and >8-byte integer truncation in `read_uint_be`, and used `checked_add` for Ion annotation lengths.
+  - Replaced full-file `String::from_utf8_lossy` DRM scanning with allocation-free `memchr::memmem::find` over the 64 KB header slice, and replaced unchecked `u64 as usize` casts with `usize::try_from`.
+  - Escaped fallback KFX `metadata.title` and `label` with `xml_escape`, used `saturating_add` + `usize::try_from` for style event spans, and split font filenames on both `/` and `\`.
+- **C FFI Safety (`src/ffi.rs`)**:
+  - Wrapped `ebook_rs_get_cover` and `ebook_rs_get_resource_bytes` in `catch_unwind` and initialized `*out_len = 0` immediately on entry.
+  - Changed `LAST_ERROR` to `thread_local!`, tracked allocated buffers in `LIVE_BUFFERS` to guard `ebook_rs_bytes_free` against double-frees and mismatched lengths, and recorded errors in `ebook_rs_book_from_file` panic handling and `alloc_c_string`.
+- **LCP & Font De-Obfuscation (`src/lcp.rs`, `src/deobfuscate.rs`)**:
+  - Rejected LCP DEFLATE streams exceeding 256 MiB instead of silently truncating (`.take(MAX + 1)`).
+  - Added compact ISO-8601 timezone offset parsing (`+HHMM`/`-HHMM`) and failed closed when `rights.end` is unparseable.
+  - Restricted `FontDeobfuscator::parse_encryption_xml` to recognized IDPF/Adobe font obfuscation URIs.
+- **Server, Book, Section, Zip & CFI (`src/server.rs`, `src/book/mod.rs`, `src/section.rs`, `src/stream_zip.rs`, `src/cfi.rs`)**:
+  - Sanitized and sandboxed `/api/book/section/{idx}` HTML responses with `Content-Security-Policy: sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'`.
+  - Fixed `constant_time_eq` early-return on length mismatch, added `BodyReadError::InvalidBody` (`400`), removed double-escaping in JSON parse errors, and rejected out-of-range numeric ports in `is_local_origin`.
+  - Stopped silently falling back to raw ciphertext on LCP decryption errors and mapped plain-text char offsets to visible HTML characters in `find_nearest_element_id_anchor`.
+  - Moved the `InlinedStyle` link regex to `LazyLock` and made `</head>` matching case-insensitive.
+  - Stopped `ZipHeaderReader::parse_central_directory` once `entries.len() == entry_count`.
+  - Extracted `escape_cfi_assertion` and reused it in `Cfi::from_spine_index` so reserved characters are escaped on round-trip.
+
+### Tests
+
+- **CFI Edge-Case Coverage (`tests/test_blackbox_cfi_and_locations.rs`)**:
+  - Ported comparison and escaped ID assertion edge cases from `johnfactotum/foliate-js/tests/epubcfi-tests.js` (`test_foliate_cfi_comparison_edge_cases`, `test_foliate_cfi_escaped_id_assertions`).
+- **Test Suite Consolidation**:
+  - Consolidated 9 tiny single/two-test blackbox binaries into `tests/test_blackbox_core_features.rs` (`34 → 26` test binaries), removed exact duplicate tests (`src/cfi.rs`, `tests/test_regression_fixes.rs`, `tests/test_blackbox_epub3_advanced.rs`), removed the no-op `test_blackbox_fuzzy_xml_repair.rs`, gated `std::ffi::CStr` under `#[cfg(feature = "ffi")]` in `tests/test_blackbox_rag_and_ffi.rs`, and upgraded viewport/Windows-1252 tests to exercise real parser code.
+
 ## [0.24.0] - 2026-12-28
 
 ### Added

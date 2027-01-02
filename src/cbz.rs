@@ -19,7 +19,10 @@ impl CbzBook {
             || bytes.starts_with(b"Rar!\x1a\x07\x01\x00")
             || bytes.starts_with(b"Rar!\x1a\x07")
         {
-            return Err(EbookError::InvalidFormat("CBR (RAR format) is not supported in pure-Rust mode (RARv4/RARv5 detected). Please convert the file to CBZ (ZIP format).".to_string()));
+            return Err(EbookError::UnsupportedFormat {
+                format: "cbr".to_string(),
+                hint: "CBR (RAR format) is not supported in pure-Rust mode (RARv4/RARv5 detected). Please convert the file to CBZ (ZIP format).".to_string(),
+            });
         }
 
         let archive = EpubArchive::from_bytes(bytes)?;

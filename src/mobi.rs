@@ -492,7 +492,7 @@ impl MobiBook {
             opf_path: "OEBPS/content.opf".to_string(),
             opf_dir: "OEBPS".to_string(),
             metadata,
-            manifest: AHashMap::new(),
+            manifest: crate::opf::image_manifest_from_archive(&archive),
             spine,
             guide: Vec::new(),
             toc_item_id: None,

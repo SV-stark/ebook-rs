@@ -283,6 +283,14 @@ impl ReaderServer {
                                 );
                                 return;
                             }
+                            Err(BodyReadError::InvalidBody) => {
+                                send_json(
+                                    request,
+                                    StatusCode(400),
+                                    "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Invalid UTF-8 or unreadable request body\"},\"id\":null}",
+                                );
+                                return;
+                            }
                         };
                         match serde_json::from_str::<crate::mcp::JsonRpcRequest>(&body) {
                             Ok(mcp_req) => {
@@ -304,11 +312,11 @@ impl ReaderServer {
                                 send_empty(request, 204);
                             }
                             Err(e) => {
-                                let err = format!(
-                                    "Parse error: {}",
-                                    e.to_string().replace('\\', "\\\\").replace('"', "\\\"")
+                                send_json(
+                                    request,
+                                    400,
+                                    &jsonrpc_error(400, &format!("Parse error: {e}")),
                                 );
-                                send_json(request, 400, &jsonrpc_error(400, &err));
                             }
                         }
                     }
@@ -344,6 +352,15 @@ impl ReaderServer {
                                         StatusCode(413),
                                         "text/plain; charset=utf-8",
                                         "413 Payload Too Large",
+                                    );
+                                    return;
+                                }
+                                Err(BodyReadError::InvalidBody) => {
+                                    send_text(
+                                        request,
+                                        StatusCode(400),
+                                        "text/plain; charset=utf-8",
+                                        "400 Bad Request",
                                     );
                                     return;
                                 }
@@ -441,12 +458,30 @@ impl ReaderServer {
                         let book = book_arc.read().unwrap_or_else(|e| e.into_inner());
                         match book.section(sec_idx) {
                             Ok(sec) => {
-                                send_text(
-                                    request,
-                                    StatusCode(200),
-                                    "text/html; charset=utf-8",
+                                let sanitized = crate::sanitizer::sanitize_xhtml(
                                     &sec.processed_html,
+                                    &crate::sanitizer::SanitizeOptions::default(),
                                 );
+                                let mut response = Response::from_string(sanitized)
+                                    .with_status_code(StatusCode(200));
+                                if let Ok(h) = Header::from_bytes(
+                                    &b"Content-Type"[..],
+                                    &b"text/html; charset=utf-8"[..],
+                                ) {
+                                    response = response.with_header(h);
+                                }
+                                for h in security_headers() {
+                                    if !h.field.equiv("Content-Security-Policy") {
+                                        response = response.with_header(h);
+                                    }
+                                }
+                                if let Ok(h) = Header::from_bytes(
+                                    &b"Content-Security-Policy"[..],
+                                    &b"sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"[..],
+                                ) {
+                                    response = response.with_header(h);
+                                }
+                                let _ = request.respond(response);
                             }
                             Err(_) => {
                                 // Do not reflect internal error text (which can contain
@@ -686,6 +721,8 @@ impl ReaderServer {
 enum BodyReadError {
     /// Declared or actual body exceeded the configured byte limit.
     TooLarge,
+    /// Socket read failed or body was not valid UTF-8.
+    InvalidBody,
 }
 
 /// Read a request body with a byte cap.
@@ -719,7 +756,7 @@ fn read_body_capped(
         .read_to_string(&mut buf)
         .is_err()
     {
-        return Err(BodyReadError::TooLarge);
+        return Err(BodyReadError::InvalidBody);
     }
     if buf.len() as u64 > max_bytes {
         return Err(BodyReadError::TooLarge);
@@ -755,11 +792,11 @@ fn header_value(request: &tiny_http::Request, name: &'static str) -> Option<Stri
 
 /// Constant-time string equality, to avoid leaking token material through response timing.
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
+    let mut diff = (a.len() ^ b.len()) as u8;
+    let max_len = a.len().max(b.len());
+    for i in 0..max_len {
+        let x = a.get(i).copied().unwrap_or(0);
+        let y = b.get(i).copied().unwrap_or(0);
         diff |= x ^ y;
     }
     diff == 0
@@ -827,9 +864,11 @@ fn is_local_origin(val: &str, server_port: u16) -> bool {
         return false;
     }
     let (host, origin_port) = match authority.rsplit_once(':') {
-        Some((h, port)) if port.chars().all(|c| c.is_ascii_digit()) && !port.is_empty() => {
-            let p = port.parse::<u16>().ok();
-            (h, p)
+        Some((h, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => {
+            let Ok(p) = port.parse::<u16>() else {
+                return false;
+            };
+            (h, Some(p))
         }
         _ => (authority, None),
     };

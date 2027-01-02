@@ -83,32 +83,12 @@ static RE_SCRIPT_BLOCK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<script\b[^>]*>.*?</script>|<script\b[^>]*/?>").unwrap());
 static RE_DANGEROUS_BLOCKS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?is)<iframe\b[^>]*>.*?</iframe>|<object\b[^>]*>.*?</object>|<embed\b[^>]*>.*?</embed>|<form\b[^>]*>.*?</form>|<(?:iframe|object|embed|form)\b[^>]*/?>",
+        r#"(?is)<(?:iframe|object|embed|form|applet|template|foreignobject)\b[^>]*>.*?</(?:iframe|object|embed|form|applet|template|foreignobject)>|<(?:iframe|object|embed|form|applet|template|foreignobject|base|animate|set)\b[^>]*/?>|<meta\b[^>]*http-equiv\s*=\s*(?:"refresh"|'refresh'|refresh)[^>]*/?>"#,
     )
     .unwrap()
 });
 static RE_STYLE_BLOCK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)(<style\b[^>]*>)(.*?)(</style>)").unwrap());
-static RE_EVENT_HANDLER_DQ: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?is)\s+on[a-z0-9_-]+\s*=\s*"[^"]*""#).unwrap());
-static RE_EVENT_HANDLER_SQ: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)\s+on[a-z0-9_-]+\s*=\s*'[^']*'").unwrap());
-static RE_EVENT_HANDLER_UQ: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)\s+on[a-z0-9_-]+\s*=\s*[^\s>]+").unwrap());
-static RE_JS_URI_DQ: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?is)\b(href|src|xlink:href|action|poster)\s*=\s*"\s*(?:javascript:|vbscript:|data:text/html)[^"]*""#).unwrap()
-});
-static RE_JS_URI_SQ: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?is)\b(href|src|xlink:href|action|poster)\s*=\s*'\s*(?:javascript:|vbscript:|data:text/html)[^']*'").unwrap()
-});
-static RE_EXTERNAL_IMG_LINK_DQ: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?is)(<(?:img|link|source)\b[^>]*?\b(?:src|href)\s*=\s*")https?://[^"]*(")"#)
-        .unwrap()
-});
-static RE_EXTERNAL_IMG_LINK_SQ: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?is)(<(?:img|link|source)\b[^>]*?\b(?:src|href)\s*=\s*')https?://[^']*(')")
-        .unwrap()
-});
 static RE_STYLE_ATTR_DQ: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?is)(\bstyle\s*=\s*")([^"]*)(")"#).unwrap());
 static RE_CSS_COLOR_DECL: LazyLock<Regex> = LazyLock::new(|| {
@@ -117,36 +97,310 @@ static RE_CSS_COLOR_DECL: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+static RE_CSS_EXTERNAL_URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?is)url\(\s*['"]?\s*(?:https?:)?//[^)'"]*\s*['"]?\s*\)"#).unwrap()
+});
+static RE_CSS_IMPORT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?is)@import\b[^;]*(?:;|$)").unwrap());
+static RE_CSS_JS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?is)(?:expression\s*\(|javascript:|vbscript:)"#).unwrap());
 static RE_MATHML_BLOCK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<math\b[^>]*>.*?</math>").unwrap());
 static RE_SVG_BLOCK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<svg\b[^>]*>.*?</svg>").unwrap());
+
+fn decode_basic_html_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    let bytes = input.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] == b'&'
+            && let Some(semi_rel) = input[i..].find(';')
+            && semi_rel <= 12
+        {
+            let ent = &input[i + 1..i + semi_rel];
+            let decoded =
+                if let Some(hex) = ent.strip_prefix("#x").or_else(|| ent.strip_prefix("#X")) {
+                    u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+                } else if let Some(dec) = ent.strip_prefix('#') {
+                    dec.parse::<u32>().ok().and_then(char::from_u32)
+                } else {
+                    match ent.to_ascii_lowercase().as_str() {
+                        "tab" => Some('\t'),
+                        "newline" => Some('\n'),
+                        "colon" => Some(':'),
+                        "amp" => Some('&'),
+                        "lt" => Some('<'),
+                        "gt" => Some('>'),
+                        "quot" => Some('"'),
+                        "apos" => Some('\''),
+                        _ => None,
+                    }
+                };
+            if let Some(ch) = decoded {
+                out.push(ch);
+                i += semi_rel + 1;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn is_dangerous_uri(raw: &str) -> bool {
+    let decoded = decode_basic_html_entities(raw);
+    let compact: String = decoded
+        .chars()
+        .filter(|c| !c.is_control() && !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    compact.starts_with("javascript:")
+        || compact.starts_with("vbscript:")
+        || compact.starts_with("data:text/html")
+        || compact.starts_with("data:image/svg+xml")
+        || compact.starts_with("data:application/xhtml+xml")
+}
+
+fn is_external_uri(raw: &str) -> bool {
+    let trimmed = decode_basic_html_entities(raw);
+    let t = trimmed.trim().to_ascii_lowercase();
+    t.starts_with("http://") || t.starts_with("https://") || t.starts_with("//")
+}
+
+/// Structurally sanitize attributes on every HTML/SVG opening tag without corrupting quoted values.
+fn sanitize_tag_attributes(html: &str, options: &SanitizeOptions) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut i = 0;
+    let bytes = html.as_bytes();
+    while i < bytes.len() {
+        let Some(lt_rel) = html[i..].find('<') else {
+            out.push_str(&html[i..]);
+            break;
+        };
+        let lt = i + lt_rel;
+        out.push_str(&html[i..lt]);
+        // Skip comments verbatim
+        if html[lt..].starts_with("<!--") {
+            if let Some(end_rel) = html[lt..].find("-->") {
+                let end = lt + end_rel + 3;
+                out.push_str(&html[lt..end]);
+                i = end;
+            } else {
+                out.push_str(&html[lt..]);
+                break;
+            }
+            continue;
+        }
+        // Skip closing tags, declarations, processing instructions
+        if html[lt..].starts_with("</")
+            || html[lt..].starts_with("<!")
+            || html[lt..].starts_with("<?")
+        {
+            if let Some(gt_rel) = html[lt..].find('>') {
+                let end = lt + gt_rel + 1;
+                out.push_str(&html[lt..end]);
+                i = end;
+            } else {
+                out.push_str(&html[lt..]);
+                break;
+            }
+            continue;
+        }
+        // Parse tag header respecting quoted attribute values
+        let mut p = lt + 1;
+        let mut quote: Option<u8> = None;
+        while p < bytes.len() {
+            let b = bytes[p];
+            if let Some(q) = quote {
+                if b == q {
+                    quote = None;
+                }
+            } else if b == b'"' || b == b'\'' {
+                quote = Some(b);
+            } else if b == b'>' {
+                break;
+            }
+            p += 1;
+        }
+        if p >= bytes.len() {
+            out.push_str(&html[lt..]);
+            break;
+        }
+        let tag_inner = &html[lt + 1..p];
+        let self_close = tag_inner.trim_end().ends_with('/');
+        let inner = if self_close {
+            tag_inner.trim_end().trim_end_matches('/')
+        } else {
+            tag_inner
+        };
+        // Tag name stops at whitespace or '/'
+        let name_end = inner
+            .find(|c: char| c.is_whitespace() || c == '/')
+            .unwrap_or(inner.len());
+        let tag_name = &inner[..name_end];
+        let tag_low = tag_name.to_ascii_lowercase();
+        let rest = &inner[name_end..];
+
+        out.push('<');
+        out.push_str(tag_name);
+
+        let rb = rest.as_bytes();
+        let mut j = 0;
+        while j < rb.len() {
+            while j < rb.len() && (rb[j].is_ascii_whitespace() || rb[j] == b'/') {
+                j += 1;
+            }
+            if j >= rb.len() {
+                break;
+            }
+            let attr_start = j;
+            while j < rb.len() && !rb[j].is_ascii_whitespace() && rb[j] != b'=' && rb[j] != b'/' {
+                j += 1;
+            }
+            let attr_name = &rest[attr_start..j];
+            let attr_low = attr_name.to_ascii_lowercase();
+            while j < rb.len() && rb[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            let (has_val, raw_val, quote_char) = if j < rb.len() && rb[j] == b'=' {
+                j += 1;
+                while j < rb.len() && rb[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < rb.len() && (rb[j] == b'"' || rb[j] == b'\'') {
+                    let q = rb[j];
+                    j += 1;
+                    let vstart = j;
+                    while j < rb.len() && rb[j] != q {
+                        j += 1;
+                    }
+                    let val = &rest[vstart..j];
+                    if j < rb.len() {
+                        j += 1;
+                    }
+                    (true, val, q as char)
+                } else {
+                    let vstart = j;
+                    while j < rb.len() && !rb[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    (true, &rest[vstart..j], '"')
+                }
+            } else {
+                (false, "", '"')
+            };
+
+            if options.strip_event_handlers && attr_low.starts_with("on") {
+                continue;
+            }
+            if options.strip_event_handlers && attr_low == "srcdoc" {
+                continue;
+            }
+
+            let is_uri_attr = matches!(
+                attr_low.as_str(),
+                "href"
+                    | "src"
+                    | "xlink:href"
+                    | "action"
+                    | "formaction"
+                    | "poster"
+                    | "data"
+                    | "background"
+            );
+            let mut final_val = raw_val.to_string();
+            if has_val && options.strip_event_handlers && is_uri_attr && is_dangerous_uri(raw_val) {
+                final_val = "#blocked".to_string();
+            } else if has_val
+                && options.block_external_urls
+                && (is_uri_attr || attr_low == "srcset")
+                && (matches!(
+                    tag_low.as_str(),
+                    "img"
+                        | "link"
+                        | "source"
+                        | "image"
+                        | "use"
+                        | "video"
+                        | "audio"
+                        | "script"
+                        | "body"
+                ) || attr_low == "background"
+                    || attr_low == "srcset")
+            {
+                if attr_low == "srcset" {
+                    let filtered: Vec<&str> = raw_val
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|part| {
+                            let url = part.split_whitespace().next().unwrap_or("");
+                            !is_external_uri(url)
+                        })
+                        .collect();
+                    final_val = filtered.join(", ");
+                } else if is_external_uri(raw_val) {
+                    final_val = "about:blank".to_string();
+                }
+            }
+
+            out.push(' ');
+            out.push_str(attr_name);
+            if has_val {
+                out.push('=');
+                out.push(quote_char);
+                out.push_str(&final_val);
+                out.push(quote_char);
+            }
+        }
+
+        if self_close {
+            out.push_str(" />");
+        } else {
+            out.push('>');
+        }
+        i = p + 1;
+    }
+    out
+}
 
 /// Sanitize hostile EPUB XHTML/HTML while preserving MathML (`<math>`) and inline SVG (`<svg>`).
 pub fn sanitize_xhtml(html: &str, options: &SanitizeOptions) -> String {
     let mut out = html.to_string();
 
     if options.strip_scripts {
-        out = RE_SCRIPT_BLOCK.replace_all(&out, "").into_owned();
-        out = RE_DANGEROUS_BLOCKS.replace_all(&out, "").into_owned();
+        // Loop until fixed point so nested tags like <scr<script></script>ipt> cannot reassemble.
+        for _ in 0..10 {
+            let next = RE_SCRIPT_BLOCK.replace_all(&out, "");
+            let next2 = RE_DANGEROUS_BLOCKS.replace_all(&next, "");
+            if next2.len() == out.len() {
+                break;
+            }
+            out = next2.into_owned();
+        }
     }
 
-    if options.strip_event_handlers {
-        out = RE_EVENT_HANDLER_DQ.replace_all(&out, "").into_owned();
-        out = RE_EVENT_HANDLER_SQ.replace_all(&out, "").into_owned();
-        out = RE_EVENT_HANDLER_UQ.replace_all(&out, "").into_owned();
-        out = RE_JS_URI_DQ
-            .replace_all(&out, "$1=\"#blocked\"")
-            .into_owned();
-        out = RE_JS_URI_SQ.replace_all(&out, "$1='#blocked'").into_owned();
+    if options.strip_event_handlers || options.block_external_urls {
+        out = sanitize_tag_attributes(&out, options);
     }
 
-    if options.block_external_urls {
-        out = RE_EXTERNAL_IMG_LINK_DQ
-            .replace_all(&out, "${1}about:blank${2}")
-            .into_owned();
-        out = RE_EXTERNAL_IMG_LINK_SQ
-            .replace_all(&out, "${1}about:blank${2}")
+    if options.block_external_urls || options.strip_scripts {
+        out = RE_STYLE_BLOCK
+            .replace_all(&out, |caps: &regex::Captures| {
+                let mut css = caps[2].to_string();
+                if options.block_external_urls {
+                    css = RE_CSS_IMPORT.replace_all(&css, "").into_owned();
+                    css = RE_CSS_EXTERNAL_URL
+                        .replace_all(&css, "url(about:blank)")
+                        .into_owned();
+                }
+                if options.strip_scripts {
+                    css = RE_CSS_JS.replace_all(&css, "blocked").into_owned();
+                }
+                format!("{}{}{}", &caps[1], css, &caps[3])
+            })
             .into_owned();
     }
 
@@ -216,14 +470,24 @@ pub fn remap_css_colors_for_theme(css: &str, theme: ThemeMode) -> String {
         .into_owned()
 }
 
+fn parse_rgb_luminance(val_low: &str) -> Option<f32> {
+    let inner = val_low
+        .strip_prefix("rgb(")
+        .or_else(|| val_low.strip_prefix("rgba("))?
+        .strip_suffix(')')?;
+    let mut parts = inner.split(',').map(str::trim);
+    let r = parts.next()?.parse::<u8>().ok()?;
+    let g = parts.next()?.parse::<u8>().ok()?;
+    let b = parts.next()?.parse::<u8>().ok()?;
+    Some((0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) / 255.0)
+}
+
 fn is_dark_color(val_low: &str) -> bool {
     matches!(
         val_low,
         "black" | "#000" | "#000000" | "#111" | "#111111" | "#222" | "#222222" | "#333" | "#333333"
     ) || parse_hex_luminance(val_low).is_some_and(|lum| lum < 0.25)
-        || val_low.starts_with("rgb(0,")
-        || val_low.starts_with("rgb(1")
-        || val_low.starts_with("rgb(2")
+        || parse_rgb_luminance(val_low).is_some_and(|lum| lum < 0.25)
 }
 
 fn is_light_color(val_low: &str) -> bool {
@@ -231,10 +495,14 @@ fn is_light_color(val_low: &str) -> bool {
         val_low,
         "white" | "#fff" | "#ffffff" | "#f8f8f8" | "#fafafa" | "#eee" | "#eeeeee" | "ivory"
     ) || parse_hex_luminance(val_low).is_some_and(|lum| lum > 0.72)
+        || parse_rgb_luminance(val_low).is_some_and(|lum| lum > 0.72)
 }
 
 fn parse_hex_luminance(val_low: &str) -> Option<f32> {
     let hex = val_low.strip_prefix('#')?;
+    if !hex.is_ascii() {
+        return None;
+    }
     let (r, g, b) = if hex.len() == 3 {
         let r = u8::from_str_radix(&hex[0..1], 16).ok()? * 17;
         let g = u8::from_str_radix(&hex[1..2], 16).ok()? * 17;
@@ -311,7 +579,13 @@ fn is_bionic_skip_open(tag_low: &str) -> bool {
 fn is_bionic_skip_close(tag_low: &str) -> bool {
     ["</script", "</style", "</code", "</pre", "</svg", "</math"]
         .iter()
-        .any(|p| tag_low.starts_with(p))
+        .any(|p| {
+            tag_low.starts_with(p)
+                && tag_low
+                    .as_bytes()
+                    .get(p.len())
+                    .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>')
+        })
 }
 
 fn append_bionic_text(text: &str, out: &mut String) {
@@ -371,6 +645,12 @@ fn append_bionic_text(text: &str, out: &mut String) {
     }
 }
 
+fn sanitize_css_ident_value(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !matches!(c, '<' | '>' | '{' | '}' | ';' | '\\' | '\0'))
+        .collect()
+}
+
 /// Generate Readium CSS–compatible stylesheet rules for theme, typography, and layout settings.
 pub fn generate_readium_css(settings: &TypographySettings) -> String {
     let (bg, fg, link) = match settings.theme {
@@ -383,18 +663,33 @@ pub fn generate_readium_css(settings: &TypographySettings) -> String {
     let font_stack = if settings.open_dyslexic {
         "'OpenDyslexic', 'Comic Sans MS', sans-serif".to_string()
     } else if let Some(ref f) = settings.font_family {
-        f.clone()
+        let cleaned = sanitize_css_ident_value(f);
+        if cleaned.trim().is_empty() {
+            "system-ui, -apple-system, Georgia, serif".to_string()
+        } else {
+            cleaned
+        }
     } else {
         "system-ui, -apple-system, Georgia, serif".to_string()
     };
 
     let font_pct = settings.font_size_pct.clamp(50, 400);
-    let line_height = settings.line_height.clamp(1.0, 3.0);
+    let line_height = if settings.line_height.is_finite() {
+        settings.line_height.clamp(1.0, 3.0)
+    } else {
+        1.6
+    };
     let cols = settings.column_count.clamp(1, 4);
     let align_css = settings
         .text_align
         .as_deref()
-        .map(|a| format!("text-align: {a} !important;"))
+        .and_then(|a| match a.trim().to_ascii_lowercase().as_str() {
+            "left" | "right" | "center" | "justify" | "start" | "end" => Some(format!(
+                "text-align: {} !important;",
+                a.trim().to_ascii_lowercase()
+            )),
+            _ => None,
+        })
         .unwrap_or_default();
 
     format!(

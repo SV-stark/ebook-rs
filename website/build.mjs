@@ -12,7 +12,7 @@ const ROOT = __dirname;
 const DOCS_DIR = path.join(ROOT, 'src', 'content', 'docs');
 const DIST_DIR = path.join(ROOT, 'dist');
 const BASE = (process.env.BASE_PATH ?? '/ebook-rs').replace(/\/$/, '');
-const VERSION = '0.24.0';
+const VERSION = '0.25.0';
 
 const SIDEBAR = [
   {

@@ -190,9 +190,11 @@ impl PdfBook {
 
     #[cfg(not(feature = "pdf"))]
     pub fn parse(_bytes: &[u8], _title_fallback: &str) -> Result<Book, EbookError> {
-        Err(EbookError::InvalidFormat(
-            "PDF support requires the 'pdf' feature flag to be enabled in Cargo.toml".to_string(),
-        ))
+        Err(EbookError::FeatureDisabled {
+            feature: "pdf",
+            message: "PDF support requires the 'pdf' feature flag to be enabled in Cargo.toml"
+                .to_string(),
+        })
     }
 }
 

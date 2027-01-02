@@ -88,6 +88,10 @@ impl LcpLicense {
             if let (Some(cur), Some(end)) = (cur_ts, end_ts) {
                 return cur > end;
             }
+            // Fail closed on unparseable expiry date.
+            if end_ts.is_none() {
+                return true;
+            }
             let cur_norm = normalize_iso_timestamp(current_iso_date, false);
             let end_norm = normalize_iso_timestamp(end, true);
             return cur_norm > end_norm;
@@ -254,6 +258,10 @@ fn parse_iso_date_to_seconds(s: &str, is_end_of_day: bool) -> Option<i64> {
                 if let Some((th, tm)) = tz_clean.split_once(':') {
                     let h_val: i64 = th.parse().unwrap_or(0);
                     let m_val: i64 = tm.parse().unwrap_or(0);
+                    sign.saturating_mul(h_val.saturating_mul(60).saturating_add(m_val))
+                } else if tz_clean.len() == 4 && tz_clean.chars().all(|c| c.is_ascii_digit()) {
+                    let h_val: i64 = tz_clean[..2].parse().unwrap_or(0);
+                    let m_val: i64 = tz_clean[2..].parse().unwrap_or(0);
                     sign.saturating_mul(h_val.saturating_mul(60).saturating_add(m_val))
                 } else if tz_clean.len() == 2 {
                     let h_val: i64 = tz_clean.parse().unwrap_or(0);
@@ -456,12 +464,16 @@ impl LcpDecryptor {
             return Ok(decrypted);
         }
         use std::io::Read as _;
+        const MAX_INFLATED: u64 = 256 * 1024 * 1024;
         let mut decoder = flate2::read::DeflateDecoder::new(decrypted.as_slice());
         let mut inflated = Vec::new();
-        let mut limited = (&mut decoder).take(256 * 1024 * 1024);
+        let mut limited = (&mut decoder).take(MAX_INFLATED + 1);
         limited
             .read_to_end(&mut inflated)
             .map_err(|e| format!("LCP DEFLATE decompression failed: {e}"))?;
+        if inflated.len() as u64 > MAX_INFLATED {
+            return Err("LCP resource exceeds 256 MiB decompressed limit".to_string());
+        }
         Ok(inflated)
     }
 }

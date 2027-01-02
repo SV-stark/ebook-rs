@@ -296,7 +296,7 @@ impl Fb2Book {
             opf_path: "content.opf".to_string(),
             opf_dir: "".to_string(),
             metadata,
-            manifest: AHashMap::new(),
+            manifest: crate::opf::image_manifest_from_archive(&archive),
             spine,
             guide: Vec::new(),
             toc_item_id: None,

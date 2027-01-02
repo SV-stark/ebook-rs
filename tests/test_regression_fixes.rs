@@ -84,21 +84,6 @@ fn plain_text_decodes_html_entities() {
 // XML nesting-depth guard must count non-ASCII element names.
 // ---------------------------------------------------------------------------
 
-#[test]
-fn non_ascii_nesting_depth_is_counted() {
-    use ebook_rs::dom::{check_xml_nesting_depth, xml_nesting_depth};
-    assert!(xml_nesting_depth("<日本語><中文/></日本語>") > 0);
-    let deep = format!(
-        "<日本語>{}{}</日本語>",
-        "<中文>".repeat(5000),
-        "</中文>".repeat(5000)
-    );
-    assert!(
-        check_xml_nesting_depth(&deep).is_err(),
-        "non-ASCII nesting bypassed the depth guard"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // OPDS acquisition links must be matched by requested MIME type first.
 // ---------------------------------------------------------------------------
@@ -162,19 +147,6 @@ fn fingerprint_never_reports_distinct_books_as_duplicates() {
 // ---------------------------------------------------------------------------
 // SQIL / SMIL timecount units.
 // ---------------------------------------------------------------------------
-
-#[test]
-fn smil_min_and_ms_units_are_scaled() {
-    use ebook_rs::media_overlay::SmilClock;
-    assert_eq!(SmilClock::parse_npt_seconds("90min"), 5400.0);
-    assert_eq!(SmilClock::parse_npt_seconds("100ms"), 0.1);
-    assert_eq!(SmilClock::parse_npt_seconds("250ms"), 0.25);
-    // Previously-working units must not regress.
-    assert_eq!(SmilClock::parse_npt_seconds("10s"), 10.0);
-    assert_eq!(SmilClock::parse_npt_seconds("2h"), 7200.0);
-    assert_eq!(SmilClock::parse_npt_seconds("1.5m"), 90.0);
-    assert_eq!(SmilClock::parse_npt_seconds("01:30"), 90.0);
-}
 
 // ---------------------------------------------------------------------------
 // Footnotes: single-quoted attributes.

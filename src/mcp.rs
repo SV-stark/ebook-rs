@@ -164,14 +164,19 @@ pub fn resolve_sandboxed_path(
     let normalized = normalize_lexically(&joined);
 
     // Resolve symlinks so a link inside the sandbox cannot point out of it. For a path that does
-    // not exist yet (`convert_ebook` output), walk up to the nearest existing ancestor,
-    // canonicalize that ancestor, and re-append the remaining non-existent components.
+    // not exist yet (`convert_ebook` output), reject dangling symlinks outright and otherwise
+    // walk up to the nearest existing ancestor, canonicalize it, and re-append the tail.
     let resolved = if normalized.exists() {
         normalized
             .canonicalize()
             .map(|p| strip_verbatim(&p))
             .unwrap_or_else(|_| strip_verbatim(&normalized))
     } else {
+        if let Ok(meta) = std::fs::symlink_metadata(&normalized)
+            && meta.file_type().is_symlink()
+        {
+            return Err("Invalid path: refusing to follow dangling symlink".into());
+        }
         let mut missing_tail: Vec<std::ffi::OsString> = Vec::new();
         let mut cursor: &Path = &normalized;
         while !cursor.exists() {
@@ -272,10 +277,20 @@ pub fn cached_mcp_book(
     Ok(book)
 }
 
+fn deserialize_jsonrpc_id<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = Value::deserialize(deserializer)?;
+    Ok(Some(val))
+}
+
 /// MCP JSON-RPC Request structure
 #[derive(Debug, Deserialize)]
 pub struct JsonRpcRequest {
     pub jsonrpc: String,
+    /// `None` when omitted (JSON-RPC notification); `Some(Value::Null)` when explicitly `"id": null`.
+    #[serde(default, deserialize_with = "deserialize_jsonrpc_id")]
     pub id: Option<Value>,
     pub method: String,
     pub params: Option<Value>,
@@ -455,11 +470,11 @@ pub fn process_mcp_request_with_registry(
                 .as_ref()
                 .and_then(|p| p.get("protocolVersion"))
                 .and_then(|v| v.as_str())
-                .unwrap_or("2024-11-05");
+                .unwrap_or("2025-06-18");
 
-            let supported_proto = "2024-11-05";
+            let supported_proto = "2025-06-18";
             let negotiated_proto = match requested_proto {
-                "2024-11-05" | "2024-10-07" => requested_proto,
+                "2025-06-18" | "2025-03-26" | "2024-11-05" | "2024-10-07" => requested_proto,
                 _ => supported_proto,
             };
 
@@ -518,18 +533,28 @@ pub fn process_mcp_request_with_registry(
                 return None;
             }
             Some(match result {
-                Ok(content) => json!({
-                    "jsonrpc": "2.0",
-                    "id": req.id,
-                    "result": {
-                        "content": [
+                Ok(content) => {
+                    let mut res_obj = serde_json::Map::new();
+                    res_obj.insert(
+                        "content".to_string(),
+                        json!([
                             {
                                 "type": "text",
                                 "text": content
                             }
-                        ]
+                        ]),
+                    );
+                    if let Ok(parsed) = serde_json::from_str::<Value>(&content)
+                        && parsed.is_object()
+                    {
+                        res_obj.insert("structuredContent".to_string(), parsed);
                     }
-                }),
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": req.id,
+                        "result": Value::Object(res_obj)
+                    })
+                }
                 Err(err) => json!({
                     "jsonrpc": "2.0",
                     "id": req.id,
@@ -558,6 +583,31 @@ pub fn process_mcp_request_with_registry(
                             "uri": "ebook://info",
                             "name": "ebook-rs System Info",
                             "description": "eBook engine version, supported formats, and feature capabilities",
+                            "mimeType": "application/json"
+                        }
+                    ]
+                }
+            }))
+        }
+        "resources/templates/list" => {
+            if is_notification {
+                return None;
+            }
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": req.id,
+                "result": {
+                    "resourceTemplates": [
+                        {
+                            "uriTemplate": "ebook://{path}/metadata",
+                            "name": "eBook Metadata",
+                            "description": "Parsed publication metadata JSON for a sandboxed eBook",
+                            "mimeType": "application/json"
+                        },
+                        {
+                            "uriTemplate": "ebook://{path}/toc",
+                            "name": "eBook Table of Contents",
+                            "description": "Hierarchical Table of Contents JSON for a sandboxed eBook",
                             "mimeType": "application/json"
                         }
                     ]
@@ -651,6 +701,25 @@ fn send_json<W: Write>(writer: &mut W, value: &Value) -> Result<(), Box<dyn std:
 }
 
 fn list_mcp_tools() -> Vec<Value> {
+    let mut tools = list_mcp_tools_raw();
+    for tool in &mut tools {
+        let name = tool.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let is_write = matches!(name, "convert_ebook" | "optimize_epub");
+        if let Some(obj) = tool.as_object_mut() {
+            obj.insert(
+                "annotations".to_string(),
+                json!({
+                    "readOnlyHint": !is_write,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }),
+            );
+        }
+    }
+    tools
+}
+
+fn list_mcp_tools_raw() -> Vec<Value> {
     vec![
         json!({
             "name": "get_metadata",
@@ -959,19 +1028,18 @@ fn handle_resource_read(
             serde_json::to_string_pretty(&info)?,
             "application/json".to_string(),
         ))
-    } else if uri.starts_with("ebook://") {
-        let rest = uri.trim_start_matches("ebook://");
+    } else if let Some(rest) = uri.strip_prefix("ebook://") {
         // Split off the trailing `/metadata` or `/toc` selector, then sandbox the remaining path.
-        // Previously the path went to `Book::from_file` unchecked, so
-        // `ebook:///etc/secret/x` read arbitrary local files.
+        // Validate selector before loading/caching the book.
         if let Some(idx) = rest.rfind('/') {
             let (path, sub) = rest.split_at(idx);
             let sub = &sub[1..];
-            let book = cached_mcp_book(path, sandbox_root)?;
             if sub == "metadata" {
+                let book = cached_mcp_book(path, sandbox_root)?;
                 let meta = serde_json::to_string_pretty(book.metadata())?;
                 return Ok((uri.to_string(), meta, "application/json".to_string()));
             } else if sub == "toc" {
+                let book = cached_mcp_book(path, sandbox_root)?;
                 let toc = serde_json::to_string_pretty(book.toc())?;
                 return Ok((uri.to_string(), toc, "application/json".to_string()));
             }
@@ -1371,6 +1439,16 @@ fn handle_tool_call(
                 .into());
             }
 
+            if let Ok(meta) = std::fs::metadata(&resolved_input)
+                && meta.len() > MAX_MCP_INPUT_BYTES
+            {
+                return Err(
+                    format!("Input file exceeds the {} byte limit", MAX_MCP_INPUT_BYTES).into(),
+                );
+            }
+
+            let book = Book::from_file(&resolved_input)?;
+
             if let Some(parent) = resolved_output.parent()
                 && !parent.as_os_str().is_empty()
                 && !parent.exists()
@@ -1378,7 +1456,6 @@ fn handle_tool_call(
                 std::fs::create_dir_all(parent)?;
             }
 
-            let book = Book::from_file(&resolved_input)?;
             let output_str = resolved_output.to_string_lossy().to_string();
             if target_fmt == "json" {
                 let chunks = book.to_rag_chunks(&RagChunkConfig::default());
@@ -1485,6 +1562,14 @@ fn handle_tool_call(
             let resolved = resolve_sandboxed_path(sandbox_root, path)?;
             if !resolved.exists() {
                 return Err("File not found".into());
+            }
+
+            if let Ok(meta) = std::fs::metadata(&resolved)
+                && meta.len() > MAX_MCP_INPUT_BYTES
+            {
+                return Err(
+                    format!("Input file exceeds the {} byte limit", MAX_MCP_INPUT_BYTES).into(),
+                );
             }
 
             let book = Book::from_file(&resolved)?;
@@ -1721,11 +1806,23 @@ fn handle_tool_call(
             if resolved_output == resolved_input {
                 return Err("Refusing to overwrite the input file".into());
             }
-            if let Some(parent) = resolved_output.parent()
-                && !parent.as_os_str().is_empty()
-                && !parent.exists()
+            let out_ext = resolved_output
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            if out_ext != "epub" {
+                return Err(format!(
+                    "Unsupported output extension '.{out_ext}'. optimize_epub requires a .epub output path"
+                )
+                .into());
+            }
+            if let Ok(meta) = std::fs::metadata(&resolved_input)
+                && meta.len() > MAX_MCP_INPUT_BYTES
             {
-                std::fs::create_dir_all(parent)?;
+                return Err(
+                    format!("Input file exceeds the {} byte limit", MAX_MCP_INPUT_BYTES).into(),
+                );
             }
             let opts = crate::optimizer::EpubOptimizerOptions {
                 minify_html: args
@@ -1748,6 +1845,12 @@ fn handle_tool_call(
             let mut book = Book::from_file(&resolved_input)?;
             let report = crate::optimizer::EpubOptimizer::optimize(&mut book, &opts);
             let bytes = book.export_epub3_bytes()?;
+            if let Some(parent) = resolved_output.parent()
+                && !parent.as_os_str().is_empty()
+                && !parent.exists()
+            {
+                std::fs::create_dir_all(parent)?;
+            }
             std::fs::write(&resolved_output, bytes)?;
             Ok(serde_json::to_string_pretty(&json!({
                 "output_path": resolved_output.to_string_lossy(),
@@ -1975,6 +2078,58 @@ mod tests {
                 "{method} should not produce a response for a notification"
             );
         }
+    }
+
+    #[test]
+    fn test_mcp_2025_spec_upgrades() {
+        // 1. Protocol version negotiation includes 2025-06-18 & 2025-03-26
+        for ver in ["2025-06-18", "2025-03-26", "2024-11-05"] {
+            let req: JsonRpcRequest = serde_json::from_str(&format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"{ver}"}}}}"#
+            ))
+            .unwrap();
+            let resp = process_mcp_request(&req, None).unwrap();
+            assert_eq!(resp["result"]["protocolVersion"], ver);
+        }
+
+        // 2. Explicit "id": null is NOT treated as a notification
+        let req_null: JsonRpcRequest =
+            serde_json::from_str(r#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#).unwrap();
+        assert!(req_null.id.is_some());
+        let resp_null = process_mcp_request(&req_null, None).unwrap();
+        assert!(resp_null["id"].is_null());
+
+        // 3. Tool annotations distinguish read-only vs write tools
+        let req_tools: JsonRpcRequest =
+            serde_json::from_str(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#).unwrap();
+        let resp_tools = process_mcp_request(&req_tools, None).unwrap();
+        let tools = resp_tools["result"]["tools"].as_array().unwrap();
+        let conv = tools.iter().find(|t| t["name"] == "convert_ebook").unwrap();
+        assert_eq!(conv["annotations"]["readOnlyHint"], false);
+        let search = tools.iter().find(|t| t["name"] == "search_book").unwrap();
+        assert_eq!(search["annotations"]["readOnlyHint"], true);
+
+        // 4. Resource templates discovery
+        let req_tmpl: JsonRpcRequest =
+            serde_json::from_str(r#"{"jsonrpc":"2.0","id":3,"method":"resources/templates/list"}"#)
+                .unwrap();
+        let resp_tmpl = process_mcp_request(&req_tmpl, None).unwrap();
+        let tmpls = resp_tmpl["result"]["resourceTemplates"].as_array().unwrap();
+        assert_eq!(tmpls.len(), 2);
+
+        // 5. structuredContent emitted for JSON object tool responses
+        let dir = std::env::temp_dir().join("ebook_rs_mcp_struct_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let epub = dir.join("sample.epub");
+        std::fs::write(&epub, crate::generate_sample_epub().unwrap()).unwrap();
+        let req_meta: JsonRpcRequest = serde_json::from_str(
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_metadata","arguments":{"path":"sample.epub"}}}"#,
+        )
+        .unwrap();
+        let resp_meta = process_mcp_request(&req_meta, Some(&dir)).unwrap();
+        assert!(resp_meta["result"]["structuredContent"].is_object());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Untrusted book metadata must not be able to forge prompt structure.

@@ -232,12 +232,15 @@ fn decode_stream_inner(data: &[u8]) -> Result<Vec<IonValue>, String> {
     Ok(out)
 }
 
-fn read_uint_be(data: &[u8]) -> u64 {
+fn read_uint_be(data: &[u8]) -> Result<u64, String> {
+    if data.len() > 8 {
+        return Err("Ion integer exceeds 64-bit width".to_string());
+    }
     let mut v = 0u64;
     for &b in data {
         v = (v << 8) | u64::from(b);
     }
-    v
+    Ok(v)
 }
 
 /// Decode a single Ion 1.0 binary value, returning `(value, bytes_consumed)`.
@@ -279,10 +282,25 @@ pub fn decode_value(data: &[u8], depth: usize) -> Result<(IonValue, usize), Stri
 
     let val = match type_code {
         0x0 => IonValue::Null, // NOP pad
-        0x2 => IonValue::Int(read_uint_be(payload) as i64),
-        0x3 => IonValue::Int(-(read_uint_be(payload) as i64)),
+        0x2 => {
+            let u = read_uint_be(payload)?;
+            IonValue::Int(u as i64)
+        }
+        0x3 => {
+            let u = read_uint_be(payload)?;
+            let neg = if u == (i64::MAX as u64) + 1 {
+                i64::MIN
+            } else if let Ok(pos_i) = i64::try_from(u) {
+                pos_i
+                    .checked_neg()
+                    .ok_or_else(|| "Ion negative integer overflow".to_string())?
+            } else {
+                return Err("Ion negative integer exceeds i64::MIN".to_string());
+            };
+            IonValue::Int(neg)
+        }
         0x5 => IonValue::Decimal(payload.to_vec()),
-        0x7 => IonValue::Symbol(read_uint_be(payload)),
+        0x7 => IonValue::Symbol(read_uint_be(payload)?),
         0x8 => IonValue::String(String::from_utf8_lossy(payload).into_owned()),
         0xA => IonValue::Blob(payload.to_vec()),
         0xB | 0xC => {
@@ -312,10 +330,12 @@ pub fn decode_value(data: &[u8], depth: usize) -> Result<(IonValue, usize), Stri
             let annot_len =
                 usize::try_from(annot_len).map_err(|_| "Ion annotation length overflow")?;
             let mut sub = alc;
-            if sub + annot_len > payload.len() {
+            let annot_end = sub
+                .checked_add(annot_len)
+                .ok_or_else(|| "Ion annotation length overflow".to_string())?;
+            if annot_end > payload.len() {
                 return Err("Truncated Ion annotation".to_string());
             }
-            let annot_end = sub + annot_len;
             let mut annots = Vec::new();
             while sub < annot_end {
                 let (a, ac) = read_var_uint(&payload[sub..annot_end])?;

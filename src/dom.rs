@@ -14,6 +14,188 @@ pub enum DomNode {
     Comment(String),
 }
 
+impl DomNode {
+    /// Serialize this DOM node and its subtree to XML/XHTML.
+    #[must_use]
+    pub fn to_xml(&self) -> String {
+        let mut out = String::new();
+        self.write_xml(&mut out, false);
+        out
+    }
+
+    /// Serialize an `<svg>` DOM subtree to UTF-8 XML bytes suitable for SVG renderers
+    /// (such as `Image::from_bytes(ImageFormat::Svg, ...)`), automatically injecting
+    /// `xmlns="http://www.w3.org/2000/svg"` when absent.
+    #[must_use]
+    pub fn to_svg_bytes(&self) -> Vec<u8> {
+        let mut out = String::new();
+        self.write_xml(&mut out, true);
+        out.into_bytes()
+    }
+
+    fn write_xml(&self, out: &mut String, ensure_svg_ns: bool) {
+        use std::fmt::Write as _;
+        match self {
+            DomNode::Text(t) => {
+                for ch in t.chars() {
+                    match ch {
+                        '&' => out.push_str("&amp;"),
+                        '<' => out.push_str("&lt;"),
+                        '>' => out.push_str("&gt;"),
+                        _ => out.push(ch),
+                    }
+                }
+            }
+            DomNode::Comment(c) => {
+                let _ = write!(out, "<!--{}-->", c.replace("--", "- -"));
+            }
+            DomNode::Element {
+                tag_name,
+                attributes,
+                children,
+            } => {
+                let _ = write!(out, "<{tag_name}");
+                let is_svg = tag_name.eq_ignore_ascii_case("svg");
+                if ensure_svg_ns && is_svg && !attributes.contains_key("xmlns") {
+                    out.push_str(r#" xmlns="http://www.w3.org/2000/svg""#);
+                }
+                let mut keys: Vec<&CompactString> = attributes.keys().collect();
+                keys.sort();
+                for k in keys {
+                    if let Some(v) = attributes.get(k) {
+                        out.push(' ');
+                        out.push_str(k);
+                        out.push_str("=\"");
+                        for ch in v.chars() {
+                            match ch {
+                                '&' => out.push_str("&amp;"),
+                                '<' => out.push_str("&lt;"),
+                                '>' => out.push_str("&gt;"),
+                                '"' => out.push_str("&quot;"),
+                                _ => out.push(ch),
+                            }
+                        }
+                        out.push('"');
+                    }
+                }
+                if children.is_empty() {
+                    out.push_str("/>");
+                } else {
+                    out.push('>');
+                    for child in children {
+                        child.write_xml(out, false);
+                    }
+                    let _ = write!(out, "</{tag_name}>");
+                }
+            }
+        }
+    }
+}
+
+/// Structured MathML AST produced by [`parse_mathml`] for native formula renderers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum MathNode {
+    /// `<mi>` identifier (e.g. `x`).
+    Mi(String),
+    /// `<mn>` number (e.g. `2`).
+    Mn(String),
+    /// `<mo>` operator (e.g. `+`, `=`).
+    Mo(String),
+    /// `<mtext>` text run.
+    Mtext(String),
+    /// `<mrow>` / `<math>` horizontal sequence.
+    Mrow(Vec<MathNode>),
+    /// `<mfrac>` fraction `(numerator, denominator)`.
+    Mfrac(Box<MathNode>, Box<MathNode>),
+    /// `<msup>` superscript `(base, sup)`.
+    Msup(Box<MathNode>, Box<MathNode>),
+    /// `<msub>` subscript `(base, sub)`.
+    Msub(Box<MathNode>, Box<MathNode>),
+    /// `<msubsup>` sub+superscript `(base, sub, sup)`.
+    Msubsup(Box<MathNode>, Box<MathNode>, Box<MathNode>),
+    /// `<msqrt>` square root.
+    Msqrt(Vec<MathNode>),
+    /// Any other MathML element with parsed children.
+    Other {
+        tag: CompactString,
+        children: Vec<MathNode>,
+    },
+}
+
+fn collect_dom_text(nodes: &[DomNode], out: &mut String) {
+    for n in nodes {
+        match n {
+            DomNode::Text(t) => out.push_str(t),
+            DomNode::Element { children, .. } => collect_dom_text(children, out),
+            DomNode::Comment(_) => {}
+        }
+    }
+}
+
+/// Parse a `<math>` (or inner MathML element) [`DomNode`] into a structured [`MathNode`] tree.
+#[must_use]
+pub fn parse_mathml(node: &DomNode) -> Option<MathNode> {
+    let DomNode::Element {
+        tag_name, children, ..
+    } = node
+    else {
+        return None;
+    };
+    let local = tag_name
+        .rsplit(':')
+        .next()
+        .unwrap_or(tag_name.as_str())
+        .to_ascii_lowercase();
+    let parsed_children =
+        || -> Vec<MathNode> { children.iter().filter_map(parse_mathml).collect() };
+    let text_content = || -> String {
+        let mut s = String::new();
+        collect_dom_text(children, &mut s);
+        s.trim().to_string()
+    };
+    match local.as_str() {
+        "mi" => Some(MathNode::Mi(text_content())),
+        "mn" => Some(MathNode::Mn(text_content())),
+        "mo" => Some(MathNode::Mo(text_content())),
+        "mtext" => Some(MathNode::Mtext(text_content())),
+        "math" | "mrow" => Some(MathNode::Mrow(parsed_children())),
+        "msqrt" => Some(MathNode::Msqrt(parsed_children())),
+        "mfrac" => {
+            let mut it = parsed_children().into_iter();
+            let num = it.next()?;
+            let den = it.next()?;
+            Some(MathNode::Mfrac(Box::new(num), Box::new(den)))
+        }
+        "msup" => {
+            let mut it = parsed_children().into_iter();
+            let base = it.next()?;
+            let sup = it.next()?;
+            Some(MathNode::Msup(Box::new(base), Box::new(sup)))
+        }
+        "msub" => {
+            let mut it = parsed_children().into_iter();
+            let base = it.next()?;
+            let sub = it.next()?;
+            Some(MathNode::Msub(Box::new(base), Box::new(sub)))
+        }
+        "msubsup" => {
+            let mut it = parsed_children().into_iter();
+            let base = it.next()?;
+            let sub = it.next()?;
+            let sup = it.next()?;
+            Some(MathNode::Msubsup(
+                Box::new(base),
+                Box::new(sub),
+                Box::new(sup),
+            ))
+        }
+        _ => Some(MathNode::Other {
+            tag: tag_name.clone(),
+            children: parsed_children(),
+        }),
+    }
+}
+
 /// Decodes a raw byte slice into a UTF-8 String using `encoding_rs`.
 /// Supports legacy non-UTF-8 encodings such as "windows-1252", "shift_jis", "gbk", "iso-8859-1", etc.
 pub fn decode_bytes_with_encoding(bytes: &[u8], encoding_label: Option<&str>) -> String {

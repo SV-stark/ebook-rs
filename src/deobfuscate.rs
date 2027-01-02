@@ -44,7 +44,10 @@ impl FontDeobfuscator {
                         }
                     }
 
-                    if !uri.is_empty() && !algo.is_empty() {
+                    let algo_low = algo.to_ascii_lowercase();
+                    let is_font_obfuscation = algo_low.contains("idpf.org/2008/embedding")
+                        || algo_low.contains("ns.adobe.com/pdf/enc#rc");
+                    if !uri.is_empty() && is_font_obfuscation {
                         let decoded = percent_encoding::percent_decode_str(&uri)
                             .decode_utf8_lossy()
                             .trim_start_matches('/')

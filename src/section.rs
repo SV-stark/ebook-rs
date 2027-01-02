@@ -553,13 +553,17 @@ pub fn process_section_resources_with_strategy(
     // InlinedStyle: drop the now-redundant stylesheet <link> tags and inject the merged
     // book CSS as a single <style> block so renderers without data-URI support still get it.
     if matches!(strategy, AssetDeliveryStrategy::InlinedStyle) && !merged_style_css.is_empty() {
-        let re = regex::Regex::new(
-            r#"(?i)<link\b[^>]*(?:rel\s*=\s*["']stylesheet["']|href\s*=\s*["'][^"']*\.css["'])[^>]*/?>"#,
-        )
-        .unwrap();
-        let cleaned = re.replace_all(&out, "").to_string();
+        static RE_STYLESHEET_LINK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(
+            || {
+                regex::Regex::new(
+                r#"(?i)<link\b[^>]*(?:rel\s*=\s*["']stylesheet["']|href\s*=\s*["'][^"']*\.css["'])[^>]*/?>"#,
+            )
+            .unwrap()
+            },
+        );
+        let cleaned = RE_STYLESHEET_LINK.replace_all(&out, "").to_string();
         let style_block = format!("<style>{}</style>", merged_style_css);
-        if let Some(pos) = cleaned.find("</head>") {
+        if let Some(pos) = cleaned.to_ascii_lowercase().find("</head>") {
             out = format!("{}{}{}", &cleaned[..pos], style_block, &cleaned[pos..]);
         } else {
             out = format!("{}{}", style_block, cleaned);
@@ -1542,6 +1546,60 @@ fn extract_attr_value_ci(tag_inner: &str, attr: &str) -> Option<String> {
     caps.get(1)
         .or_else(|| caps.get(2))
         .map(|m| m.as_str().to_string())
+}
+
+/// Case-insensitively wrap matching substrings inside HTML **text nodes** with `<mark>...</mark>`,
+/// leaving tags, comments, and attributes untouched.
+#[must_use]
+pub fn highlight_text_in_html(html: &str, query: &str) -> String {
+    let q = query.trim();
+    if q.is_empty() {
+        return html.to_string();
+    }
+    let q_low = q.to_lowercase();
+    let mut out = String::with_capacity(html.len() + 32);
+    let mut i = 0;
+    while i < html.len() {
+        let Some(lt_rel) = html[i..].find('<') else {
+            highlight_plain_segment(&html[i..], &q_low, &mut out);
+            break;
+        };
+        let lt = i + lt_rel;
+        if lt > i {
+            highlight_plain_segment(&html[i..lt], &q_low, &mut out);
+        }
+        if let Some(gt_rel) = find_tag_end(html, lt) {
+            out.push_str(&html[lt..=gt_rel]);
+            i = gt_rel + 1;
+        } else {
+            out.push_str(&html[lt..]);
+            break;
+        }
+    }
+    out
+}
+
+fn highlight_plain_segment(seg: &str, q_low: &str, out: &mut String) {
+    let seg_low = seg.to_lowercase();
+    // Only use fast byte-offset slicing when lowercasing preserved byte length.
+    if seg_low.len() != seg.len() {
+        out.push_str(seg);
+        return;
+    }
+    let mut cursor = 0;
+    while let Some(rel) = seg_low[cursor..].find(q_low) {
+        let start = cursor + rel;
+        let end = start + q_low.len();
+        if !seg.is_char_boundary(start) || !seg.is_char_boundary(end) {
+            break;
+        }
+        out.push_str(&seg[cursor..start]);
+        out.push_str("<mark>");
+        out.push_str(&seg[start..end]);
+        out.push_str("</mark>");
+        cursor = end;
+    }
+    out.push_str(&seg[cursor..]);
 }
 
 #[cfg(test)]

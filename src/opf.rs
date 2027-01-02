@@ -366,3 +366,42 @@ fn parse_a11y_property(
         a11y.is_accessible = true;
     }
 }
+
+/// Populate `ManifestItem` entries for all image files present in an `EpubArchive`.
+pub(crate) fn image_manifest_from_archive(
+    archive: &crate::archive::EpubArchive,
+) -> AHashMap<String, ManifestItem> {
+    let mut manifest = AHashMap::new();
+    for (idx, path) in archive.list_files().into_iter().enumerate() {
+        let low = path.to_ascii_lowercase();
+        let mime = if low.ends_with(".png") {
+            Some("image/png")
+        } else if low.ends_with(".jpg") || low.ends_with(".jpeg") {
+            Some("image/jpeg")
+        } else if low.ends_with(".gif") {
+            Some("image/gif")
+        } else if low.ends_with(".webp") {
+            Some("image/webp")
+        } else if low.ends_with(".svg") {
+            Some("image/svg+xml")
+        } else {
+            None
+        };
+        if let Some(media_type) = mime {
+            let id = format!("img_{idx}");
+            manifest.insert(
+                id.clone(),
+                ManifestItem {
+                    id,
+                    href: path.clone(),
+                    full_path: path,
+                    media_type: media_type.to_string(),
+                    properties: Vec::new(),
+                    fallback: None,
+                    media_overlay: None,
+                },
+            );
+        }
+    }
+    manifest
+}

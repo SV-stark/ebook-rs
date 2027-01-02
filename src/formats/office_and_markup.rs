@@ -1205,13 +1205,15 @@ fn pml_to_html(pml: &str, img_by_name: &AHashMap<String, String>, out: &mut Stri
         cur.clear();
     };
 
+    let mut chars: Vec<char> = Vec::with_capacity(256);
     for line in pml.lines() {
-        let chars: Vec<char> = line.chars().collect();
-        let mut i = 0usize;
         if line.trim().is_empty() {
             flush_para(&mut cur, &mut bold, &mut italic, out);
             continue;
         }
+        chars.clear();
+        chars.extend(line.chars());
+        let mut i = 0usize;
         while i < chars.len() {
             if chars[i] == '\\' && i + 1 < chars.len() {
                 let code = chars[i + 1];

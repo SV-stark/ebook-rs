@@ -14,18 +14,24 @@ static LIVE_BOOKS: LazyLock<Mutex<AHashMap<usize, Arc<Book>>>> =
     LazyLock::new(|| Mutex::new(AHashMap::new()));
 static LIVE_STRINGS: LazyLock<Mutex<AHashSet<usize>>> =
     LazyLock::new(|| Mutex::new(AHashSet::new()));
+static LIVE_BUFFERS: LazyLock<Mutex<AHashMap<usize, usize>>> =
+    LazyLock::new(|| Mutex::new(AHashMap::new()));
 
-static LAST_ERROR: std::sync::LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+thread_local! {
+    static LAST_ERROR: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
 
 fn set_last_error(msg: impl Into<String>) {
-    *LAST_ERROR.lock() = Some(msg.into());
+    LAST_ERROR.with(|slot| {
+        *slot.borrow_mut() = Some(msg.into());
+    });
 }
 
 /// Retrieve and clear the last error message from a C FFI call (or NULL if none).
 /// Caller must free returned string using `ebook_rs_string_free`.
 #[cfg_attr(not(target_arch = "wasm32"), unsafe(no_mangle))]
 pub extern "C" fn ebook_rs_last_error() -> *mut c_char {
-    let err = LAST_ERROR.lock().take();
+    let err = LAST_ERROR.with(|slot| slot.borrow_mut().take());
     match err {
         Some(msg) => alloc_c_string(msg),
         None => ptr::null_mut(),
@@ -107,7 +113,10 @@ pub unsafe extern "C" fn ebook_rs_book_from_file(path_ptr: *const c_char) -> CBo
             }
         }
     }));
-    res.unwrap_or(ptr::null_mut())
+    res.unwrap_or_else(|_| {
+        set_last_error("Panic inside ebook_rs_book_from_file");
+        ptr::null_mut()
+    })
 }
 
 /// Return the number of spine sections in the book (0 if handle is invalid).
@@ -131,19 +140,30 @@ pub unsafe extern "C" fn ebook_rs_get_cover(handle: CBookHandle, out_len: *mut u
     if out_len.is_null() {
         return ptr::null_mut();
     }
-    let Some(book) = get_live_book(handle) else {
-        return ptr::null_mut();
-    };
-    let Some((bytes, _)) = book.cover_image() else {
-        return ptr::null_mut();
-    };
-    let mut boxed = bytes.into_boxed_slice();
-    let len = boxed.len();
-    let ptr = boxed.as_mut_ptr();
-    std::mem::forget(boxed);
     // SAFETY: Caller guarantees `out_len` is a valid writable pointer.
-    unsafe { *out_len = len };
-    ptr
+    unsafe { *out_len = 0 };
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let Some(book) = get_live_book(handle) else {
+            return ptr::null_mut();
+        };
+        let Some((bytes, _)) = book.cover_image() else {
+            return ptr::null_mut();
+        };
+        let mut boxed = bytes.into_boxed_slice();
+        let len = boxed.len();
+        let ptr = boxed.as_mut_ptr();
+        std::mem::forget(boxed);
+        if len > 0 {
+            LIVE_BUFFERS.lock().insert(ptr as usize, len);
+        }
+        // SAFETY: Caller guarantees `out_len` is a valid writable pointer.
+        unsafe { *out_len = len };
+        ptr
+    }));
+    res.unwrap_or_else(|_| {
+        set_last_error("Panic inside ebook_rs_get_cover");
+        ptr::null_mut()
+    })
 }
 
 /// Retrieve raw resource bytes by NUL-terminated archive path.
@@ -158,35 +178,51 @@ pub unsafe extern "C" fn ebook_rs_get_resource_bytes(
     path_ptr: *const c_char,
     out_len: *mut usize,
 ) -> *mut u8 {
-    if path_ptr.is_null() || out_len.is_null() {
+    if out_len.is_null() {
         return ptr::null_mut();
     }
-    let Some(book) = get_live_book(handle) else {
+    // SAFETY: Caller guarantees `out_len` is a valid writable pointer.
+    unsafe { *out_len = 0 };
+    if path_ptr.is_null() {
+        set_last_error("Null resource path pointer");
         return ptr::null_mut();
-    };
-    // SAFETY: Caller guarantees `path_ptr` is a valid NUL-terminated C string.
-    let Ok(path_str) = (unsafe { CStr::from_ptr(path_ptr) }).to_str() else {
-        set_last_error("Invalid UTF-8 resource path");
-        return ptr::null_mut();
-    };
-    match book.resource_bytes(path_str) {
-        Ok((bytes, _)) => {
-            let mut boxed = bytes.into_boxed_slice();
-            let len = boxed.len();
-            let ptr = boxed.as_mut_ptr();
-            std::mem::forget(boxed);
-            // SAFETY: Caller guarantees `out_len` is a valid writable pointer.
-            unsafe { *out_len = len };
-            ptr
-        }
-        Err(e) => {
-            set_last_error(e.to_string());
-            ptr::null_mut()
-        }
     }
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let Some(book) = get_live_book(handle) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: Caller guarantees `path_ptr` is a valid NUL-terminated C string.
+        let Ok(path_str) = (unsafe { CStr::from_ptr(path_ptr) }).to_str() else {
+            set_last_error("Invalid UTF-8 resource path");
+            return ptr::null_mut();
+        };
+        match book.resource_bytes(path_str) {
+            Ok((bytes, _)) => {
+                let mut boxed = bytes.into_boxed_slice();
+                let len = boxed.len();
+                let ptr = boxed.as_mut_ptr();
+                std::mem::forget(boxed);
+                if len > 0 {
+                    LIVE_BUFFERS.lock().insert(ptr as usize, len);
+                }
+                // SAFETY: Caller guarantees `out_len` is a valid writable pointer.
+                unsafe { *out_len = len };
+                ptr
+            }
+            Err(e) => {
+                set_last_error(e.to_string());
+                ptr::null_mut()
+            }
+        }
+    }));
+    res.unwrap_or_else(|_| {
+        set_last_error("Panic inside ebook_rs_get_resource_bytes");
+        ptr::null_mut()
+    })
 }
 
 /// Free a byte buffer returned by `ebook_rs_get_cover` or `ebook_rs_get_resource_bytes`.
+/// Safely handles NULL and repeated calls (no-op on double-free).
 ///
 /// # Safety
 /// `ptr` and `len` must match the buffer returned by `ebook_rs_get_*`.
@@ -194,9 +230,14 @@ pub unsafe extern "C" fn ebook_rs_get_resource_bytes(
 #[cfg_attr(not(target_arch = "wasm32"), unsafe(no_mangle))]
 pub unsafe extern "C" fn ebook_rs_bytes_free(ptr: *mut u8, len: usize) {
     if !ptr.is_null() && len > 0 {
-        // SAFETY: `ptr` and `len` were returned by `ebook_rs_get_cover` / `ebook_rs_get_resource_bytes`.
-        unsafe {
-            drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)));
+        let tracked = LIVE_BUFFERS.lock().remove(&(ptr as usize));
+        if let Some(orig_len) = tracked
+            && orig_len == len
+        {
+            // SAFETY: `(ptr, len)` was verified in `LIVE_BUFFERS` with matching original length.
+            unsafe {
+                drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)));
+            }
         }
     }
 }
@@ -230,7 +271,10 @@ fn alloc_c_string(s: String) -> *mut c_char {
             LIVE_STRINGS.lock().insert(raw as usize);
             raw
         }
-        Err(_) => ptr::null_mut(),
+        Err(_) => {
+            set_last_error("String contains interior NUL byte");
+            ptr::null_mut()
+        }
     }
 }
 

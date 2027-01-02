@@ -129,20 +129,20 @@ impl LitBook {
             ..Default::default()
         };
 
+        let mut archive = EpubArchive::empty();
+        extract_images_from_lit_bytes(bytes, &mut archive);
+
         let opf = OpfPackage {
             version: "2.0".to_string(),
             opf_path: "content.opf".to_string(),
             opf_dir: "".to_string(),
             metadata,
-            manifest: AHashMap::new(),
+            manifest: crate::opf::image_manifest_from_archive(&archive),
             spine,
             guide: Vec::new(),
             toc_item_id: None,
             nav_item_id: None,
         };
-
-        let mut archive = EpubArchive::empty();
-        extract_images_from_lit_bytes(bytes, &mut archive);
 
         let mut book = Book {
             archive,
@@ -720,7 +720,7 @@ fn parse_itolitls_container(bytes: &[u8]) -> Result<Book, String> {
         opf_path: "content.opf".to_string(),
         opf_dir: String::new(),
         metadata,
-        manifest: AHashMap::new(),
+        manifest: crate::opf::image_manifest_from_archive(&archive),
         spine,
         guide: Vec::new(),
         toc_item_id: None,

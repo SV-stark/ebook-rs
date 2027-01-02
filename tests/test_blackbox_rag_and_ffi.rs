@@ -1,4 +1,5 @@
 use ebook_rs::{Book, RagChunkConfig, RenditionLayout, WritingMode, generate_sample_epub};
+#[cfg(feature = "ffi")]
 use std::ffi::CStr;
 
 #[test]

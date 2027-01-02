@@ -90,7 +90,7 @@ impl ZipHeaderReader {
         let mut pos = cd_start;
         let cd_sig = b"PK\x01\x02";
 
-        while pos + 46 <= eocd_idx {
+        while pos + 46 <= eocd_idx && entries.len() < entry_count {
             if &tail_bytes[pos..pos + 4] != cd_sig {
                 pos += 1;
                 continue;

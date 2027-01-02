@@ -127,8 +127,11 @@ pub use mcp::{
 
 pub use analytics::ReadingAnalytics;
 pub use annotations::{Annotation, AnnotationManager, AnnotationType};
-pub use archive::{EpubArchive, HttpRangeRequest};
-pub use book::{Book, BookOpenOptions, ConversionOptions, RenderCacheKey};
+pub use archive::{EpubArchive, HttpRangeRequest, resolve_relative_path};
+pub use book::{
+    Book, BookOpenOptions, BookSummary, ConversionOptions, ReaderViewOptions, RenderCacheKey,
+    RenderedSectionView, ResourcePayload,
+};
 pub use cbz::CbzBook;
 pub use cfi::{Cfi, CfiDomTarget, CfiOffset, CfiPath, CfiStep};
 pub use citation::{CitationExporter, CitationStyle};
@@ -139,8 +142,8 @@ pub use dictionary::{
 };
 pub use docx::DocxBook;
 pub use dom::{
-    DomNode, EbookDomTree, decode_bytes_with_encoding, decode_html_entities,
-    sanitize_and_repair_xml,
+    DomNode, EbookDomTree, MathNode, decode_bytes_with_encoding, decode_html_entities,
+    parse_mathml, sanitize_and_repair_xml,
 };
 pub use error::{EbookError, Result};
 pub use fb2::Fb2Book;
