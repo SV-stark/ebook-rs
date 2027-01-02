@@ -1,16 +1,11 @@
 {
-  "dependencies": {
-    "@astrojs/starlight": "^0.41.7",
-    "astro": "^7.4.12",
-    "sharp": "^0.35.5"
-  },
   "name": "ebook-rs-docs",
-  "scripts": {
-    "build": "astro build",
-    "dev": "astro dev",
-    "preview": "astro preview",
-    "start": "astro dev"
-  },
+  "version": "0.24.0",
   "type": "module",
-  "version": "0.19.4"
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --serve",
+    "preview": "node build.mjs --serve"
+  }
 }
